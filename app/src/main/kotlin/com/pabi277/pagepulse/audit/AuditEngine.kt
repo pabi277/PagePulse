@@ -56,6 +56,7 @@ class AuditEngine(
         private const val TEXT_ZOOM_PERCENT = 200
         private const val TEXT_ZOOM_NORMAL = 100
         private const val MAX_CONSOLE_ERRORS = 20
+        private const val CONSOLE_EXAMPLE_LEN = 80
         private val findingsJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
     }
 
@@ -411,7 +412,7 @@ class AuditEngine(
                 dim = Score.DIM_STATE,
                 severity = Severity.WARN,
                 message = "${consoleErrors.size} console error(s), e.g. " +
-                    consoleErrors.first().take(80),
+                    consoleErrors.first().take(CONSOLE_EXAMPLE_LEN),
             )
         }
         val findings = all.values.toList()

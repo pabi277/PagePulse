@@ -36,28 +36,13 @@ object Score {
 
     fun compute(findings: List<Finding>): ScoreResult {
         val dims = LinkedHashMap<String, Double>()
-        for (dim in ALL_DIMS) {
-            var v = BASE
-            for (f in findings.filter { it.dim == dim }) {
-                v -= when (f.severity) {
-                    Severity.ERROR -> DEDUCT_ERROR
-                    Severity.WARN -> DEDUCT_WARN
-                    Severity.INFO -> DEDUCT_INFO
-                }
-                if (v < 0.0) v = 0.0
-            }
-            dims[dim] = v
-        }
-
-        val motionErrors = findings.any { it.dim == DIM_MOTION && it.severity == Severity.ERROR }
-        val motionWarns = findings.any { it.dim == DIM_MOTION && it.severity == Severity.WARN }
-        if (motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 4.0)
-        if (motionWarns && !motionErrors) {
-            dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 7.0)
-        }
+        for (dim in ALL_DIMS) dims[dim] = dimScore(findings, dim)
+        applyMotionGate(dims, findings)
 
         val mean = dims.values.average()
         var total = round(mean * 10.0).toInt()
+        val motionErrors = findings.any { it.dim == DIM_MOTION && it.severity == Severity.ERROR }
+        val motionWarns = findings.any { it.dim == DIM_MOTION && it.severity == Severity.WARN }
         if (motionErrors) total = minOf(total, TOTAL_CAP_MOTION_ERROR)
         if (motionWarns && !motionErrors) total = minOf(total, TOTAL_CAP_MOTION_WARN)
 
@@ -66,5 +51,26 @@ object Score {
             total = total.coerceIn(0, 100),
             motionGated = motionErrors || motionWarns,
         )
+    }
+
+    private fun dimScore(findings: List<Finding>, dim: String): Double {
+        var v = BASE
+        for (f in findings) {
+            if (f.dim != dim) continue
+            v -= when (f.severity) {
+                Severity.ERROR -> DEDUCT_ERROR
+                Severity.WARN -> DEDUCT_WARN
+                Severity.INFO -> DEDUCT_INFO
+            }
+            if (v < 0.0) v = 0.0
+        }
+        return v
+    }
+
+    private fun applyMotionGate(dims: MutableMap<String, Double>, findings: List<Finding>) {
+        val motionErrors = findings.any { it.dim == DIM_MOTION && it.severity == Severity.ERROR }
+        val motionWarns = findings.any { it.dim == DIM_MOTION && it.severity == Severity.WARN }
+        if (motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 4.0)
+        if (motionWarns && !motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 7.0)
     }
 }

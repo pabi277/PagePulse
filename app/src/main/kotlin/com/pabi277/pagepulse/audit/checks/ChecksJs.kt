@@ -63,119 +63,139 @@ object ChecksJs {
     }
 
     /** Convert a parsed payload at one width into stable-id findings. */
-    fun toFindings(p: ChecksPayload, widthDp: Int): List<Finding> {
-        val out = mutableListOf<Finding>()
-        val add = { id: String, dim: String, sev: Severity, msg: String ->
-            out += Finding(id = id, dim = dim, severity = sev, message = msg, widthDp = widthDp)
-        }
+    fun toFindings(p: ChecksPayload, widthDp: Int): List<Finding> =
+        layoutFindings(p, widthDp) +
+            motionFindings(p.motion) +
+            a11yFindings(p.a11y) +
+            colourFindings(p.contrast) +
+            stateFindings(p)
+
+    private fun List<Finding>.add(
+        id: String, dim: String, sev: Severity, msg: String, width: Int? = null,
+    ): List<Finding> = this + Finding(id, dim, sev, msg, width)
+
+    private fun layoutFindings(p: ChecksPayload, widthDp: Int): List<Finding> {
+        var out = emptyList<Finding>()
         p.viewport?.let {
-            if (it.hasMeta != true) {
-                add("viewport-meta", "spacing", Severity.ERROR, "No viewport meta tag — mobile layout uncontrolled")
+            out = if (it.hasMeta != true) {
+                out.add("viewport-meta", "spacing", Severity.ERROR,
+                    "No viewport meta tag — mobile layout uncontrolled", widthDp)
             } else if (it.content?.contains("width=device-width") != true) {
-                add("viewport-meta", "spacing", Severity.WARN, "Viewport meta lacks width=device-width")
+                out.add("viewport-meta", "spacing", Severity.WARN,
+                    "Viewport meta lacks width=device-width", widthDp)
+            } else {
+                out
             }
         }
         p.overflow?.let {
             if (it.over == true) {
-                add(
-                    "overflow-$widthDp",
-                    "spacing",
-                    Severity.ERROR,
+                out = out.add(
+                    "overflow-$widthDp", "spacing", Severity.ERROR,
                     "Horizontal overflow at ${widthDp}dp (${it.scrollW}px content vs ${it.clientW}px viewport)",
+                    widthDp,
                 )
             }
         }
         p.tap?.let {
             val small = it.small ?: 0
             if (small > 0) {
-                add(
-                    "tap-small-$widthDp",
-                    "spacing",
+                out = out.add(
+                    "tap-small-$widthDp", "spacing",
                     if (small > 5) Severity.ERROR else Severity.WARN,
                     "$small of ${it.count ?: 0} tap targets under 48dp" +
                         if (it.sample.isNotEmpty()) " (e.g. ${it.sample.joinToString(", ")})" else "",
+                    widthDp,
                 )
             }
-        }
-        p.motion?.let { m ->
-            val all = m.transitionAll ?: 0
-            if (all > 0) {
-                add(
-                    "motion-transition-all",
-                    "motion",
-                    Severity.ERROR,
-                    "$all rule(s) use banned `transition: all` (animates layout properties)",
-                )
-            }
-            if ((m.transCount ?: 0) > 0 && m.reducedMotionRule != true) {
-                add(
-                    "motion-no-reduced",
-                    "motion",
-                    Severity.WARN,
-                    "${m.transCount} transitions present but no prefers-reduced-motion stylesheet rule",
-                )
-            }
-            if ((m.crossOriginSheets ?: 0) > 0) {
-                add(
-                    "motion-cross-origin",
-                    "motion",
-                    Severity.INFO,
-                    "${m.crossOriginSheets} cross-origin stylesheet(s) could not be inspected",
-                )
-            }
-        }
-        p.a11y?.let { a ->
-            val noAlt = a.noAlt ?: 0
-            if (noAlt > 0) {
-                add("a11y-img-alt", "consistency", Severity.WARN, "$noAlt of ${a.imgs ?: 0} images missing alt text")
-            }
-            if (a.lang.isNullOrBlank()) {
-                add("a11y-lang", "consistency", Severity.WARN, "html element has no lang attribute")
-            }
-            val h1 = a.h1 ?: 0
-            if (h1 != 1) {
-                add(
-                    "a11y-h1",
-                    "consistency",
-                    if (h1 == 0) Severity.WARN else Severity.INFO,
-                    if (h1 == 0) "No h1 heading on the page" else "$h1 h1 headings (expected exactly 1)",
-                )
-            }
-            val lm = a.landmarks
-            if (lm != null && lm.main != true) {
-                add("a11y-landmark-main", "consistency", Severity.INFO, "No main landmark (main/[role=main])")
-            }
-        }
-        p.contrast?.let {
-            val low = it.low ?: 0
-            if (low > 0 && (it.checked ?: 0) > 0) {
-                add(
-                    "a11y-contrast",
-                    "colour",
-                    if (low > 3) Severity.ERROR else Severity.WARN,
-                    "$low of ${it.checked} sampled text pairs below WCAG AA contrast",
-                )
-            }
-        }
-        p.hygiene?.let { h ->
-            if (h.title.isNullOrBlank()) {
-                add("hygiene-title", "state", Severity.WARN, "Page has no title")
-            }
-            if (h.metaDesc != true) {
-                add("hygiene-meta-desc", "state", Severity.INFO, "No meta description")
-            }
-        }
-        if (p.focusRule == false) {
-            add("state-focus-style", "state", Severity.WARN, "No :focus style rule found in stylesheets")
         }
         val clipped = p.clippedText ?: 0
         if (clipped > 0) {
-            add(
-                "type-clipped",
-                "typography",
-                Severity.WARN,
+            out = out.add(
+                "type-clipped", "typography", Severity.WARN,
                 "$clipped text element(s) clip their content (scrollWidth exceeds clientWidth)",
+                widthDp,
             )
+        }
+        return out
+    }
+
+    private fun motionFindings(m: MotionInfo?): List<Finding> {
+        if (m == null) return emptyList()
+        var out = emptyList<Finding>()
+        val all = m.transitionAll ?: 0
+        if (all > 0) {
+            out = out.add(
+                "motion-transition-all", "motion", Severity.ERROR,
+                "$all rule(s) use banned `transition: all` (animates layout properties)",
+            )
+        }
+        if ((m.transCount ?: 0) > 0 && m.reducedMotionRule != true) {
+            out = out.add(
+                "motion-no-reduced", "motion", Severity.WARN,
+                "${m.transCount} transitions present but no prefers-reduced-motion stylesheet rule",
+            )
+        }
+        if ((m.crossOriginSheets ?: 0) > 0) {
+            out = out.add(
+                "motion-cross-origin", "motion", Severity.INFO,
+                "${m.crossOriginSheets} cross-origin stylesheet(s) could not be inspected",
+            )
+        }
+        return out
+    }
+
+    private fun a11yFindings(a: A11yInfo?): List<Finding> {
+        if (a == null) return emptyList()
+        var out = emptyList<Finding>()
+        val noAlt = a.noAlt ?: 0
+        if (noAlt > 0) {
+            out = out.add("a11y-img-alt", "consistency", Severity.WARN,
+                "$noAlt of ${a.imgs ?: 0} images missing alt text")
+        }
+        if (a.lang.isNullOrBlank()) {
+            out = out.add("a11y-lang", "consistency", Severity.WARN,
+                "html element has no lang attribute")
+        }
+        val h1 = a.h1 ?: 0
+        if (h1 != 1) {
+            out = out.add(
+                "a11y-h1", "consistency",
+                if (h1 == 0) Severity.WARN else Severity.INFO,
+                if (h1 == 0) "No h1 heading on the page" else "$h1 h1 headings (expected exactly 1)",
+            )
+        }
+        if (a.landmarks?.main == false) {
+            out = out.add("a11y-landmark-main", "consistency", Severity.INFO,
+                "No main landmark (main/[role=main])")
+        }
+        return out
+    }
+
+    private fun colourFindings(c: ContrastInfo?): List<Finding> {
+        val low = c?.low ?: 0
+        val checked = c?.checked ?: 0
+        if (low <= 0 || checked == 0) return emptyList()
+        return listOf(
+            Finding(
+                id = "a11y-contrast", dim = "colour",
+                severity = if (low > 3) Severity.ERROR else Severity.WARN,
+                message = "$low of $checked sampled text pairs below WCAG AA contrast",
+            ),
+        )
+    }
+
+    private fun stateFindings(p: ChecksPayload): List<Finding> {
+        var out = emptyList<Finding>()
+        val h = p.hygiene
+        if (h?.title.isNullOrBlank()) {
+            out = out.add("hygiene-title", "state", Severity.WARN, "Page has no title")
+        }
+        if (h?.metaDesc != true) {
+            out = out.add("hygiene-meta-desc", "state", Severity.INFO, "No meta description")
+        }
+        if (p.focusRule == false) {
+            out = out.add("state-focus-style", "state", Severity.WARN,
+                "No :focus style rule found in stylesheets")
         }
         return out
     }
