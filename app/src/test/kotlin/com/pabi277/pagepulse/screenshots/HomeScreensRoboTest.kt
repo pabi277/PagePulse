@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.pabi277.pagepulse.audit.AuditRunState
+import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.RunMode
 import com.pabi277.pagepulse.audit.TranscriptEntry
@@ -171,6 +173,53 @@ class HomeScreensRoboTest {
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase3-manual.png")
+    }
+
+
+    @Test
+    fun auditScoreFrame() {
+        // Phase 4 Visual-Pass frame: the DONE screen with the Feel Score,
+        // its dim chips, and the gated findings list.
+        compose.setContent {
+            PagePulseTheme {
+                AuditRunScreen(
+                    state = AuditRunState(
+                        url = "https://news.ycombinator.com",
+                        mode = RunMode.SCRIPTED,
+                        phase = Phase.DONE,
+                        widthDp = 1280,
+                        score = 74,
+                        findings = listOf(
+                            Finding(
+                                "motion-transition-all", "motion", Severity.ERROR,
+                                "3 rule(s) use banned \u0060transition: all\u0060 (animates layout properties)",
+                            ),
+                            Finding(
+                                "overflow-360", "spacing", Severity.ERROR,
+                                "Horizontal overflow at 360dp (1184px content vs 360px viewport)",
+                                widthDp = 360,
+                            ),
+                            Finding(
+                                "a11y-img-alt", "consistency", Severity.WARN,
+                                "4 of 19 images missing alt text",
+                            ),
+                            Finding(
+                                "viewport-meta", "spacing", Severity.WARN,
+                                "No viewport meta tag \u2014 mobile layout uncontrolled",
+                                widthDp = 390,
+                            ),
+                        ),
+                        transcript = listOf(
+                            TranscriptEntry(0, "load", note = "https://news.ycombinator.com"),
+                            TranscriptEntry(900, "checks", note = "layout + motion + a11y done"),
+                        ),
+                    ),
+                    onBack = {}, onCancel = {}, onFinishManual = {}, onWebViewReady = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase4-score.png")
     }
 
     @Test
