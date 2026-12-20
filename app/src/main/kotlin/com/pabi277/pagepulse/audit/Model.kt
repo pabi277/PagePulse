@@ -1,5 +1,6 @@
 package com.pabi277.pagepulse.audit
 
+import com.pabi277.pagepulse.audit.checks.Finding
 import kotlinx.serialization.Serializable
 
 /** Audit viewport widths in dp (starter scope: 360/390/430/1280). */
@@ -50,4 +51,6 @@ data class AuditRunState(
     val heightDp: Int = 640,
     val transcript: List<TranscriptEntry> = emptyList(),
     val error: String? = null,
+    val findings: List<Finding> = emptyList(),
+    val score: Int? = null,
 )

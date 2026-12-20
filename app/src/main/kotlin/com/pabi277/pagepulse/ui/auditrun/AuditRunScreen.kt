@@ -218,7 +218,7 @@ private fun phaseLabel(state: AuditRunState): String = when (state.phase) {
     Phase.MANUAL -> "Manual exploration — take your time"
     Phase.WALKING -> "Walking the page (safe steps only)…"
     Phase.CAPTURING -> "Capturing at ${state.widthDp} dp…"
-    Phase.DONE -> "Done — screenshots saved"
+    Phase.DONE -> "Done — Feel Score ${state.score ?: "—"}"
     Phase.ERROR -> "Failed: ${state.error ?: "unknown error"}"
     Phase.CANCELLED -> "Cancelled"
 }

@@ -81,7 +81,7 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
     /** Provisional history row; phase 4 replaces counts with real findings. */
     private fun persist(s: AuditRunState) {
         val id = s.auditId ?: return
-        val provisionalFindings = s.transcript.count { !it.ok }
+        val findingCount = s.findings.size + s.transcript.count { !it.ok }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 index.upsert(
@@ -89,8 +89,8 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
                         id = id,
                         url = s.url,
                         createdAtEpochMs = System.currentTimeMillis(),
-                        feelScore = null,
-                        findingCount = provisionalFindings,
+                        feelScore = s.score,
+                        findingCount = findingCount,
                         title = null,
                     ),
                 )

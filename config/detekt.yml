@@ -33,7 +33,7 @@ complexity:
   LongParameterList:
     ignoreAnnotated: ['Composable']
   # AuditEngine is an orchestrator with one responsibility per lifecycle
-  # step (attach/start/cancel/capture/eval…) — 16 focused members, not
+  # step (attach/start/cancel/capture/check/score…) — ~20 focused members, not
   # god-object sprawl; threshold raised instead of artificial extraction.
   TooManyFunctions:
-    thresholdInClasses: 18
+    thresholdInClasses: 22

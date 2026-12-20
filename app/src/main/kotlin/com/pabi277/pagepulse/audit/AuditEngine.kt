@@ -3,11 +3,19 @@ package com.pabi277.pagepulse.audit
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.pabi277.pagepulse.audit.checks.ChecksJs
+import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.Score
+import com.pabi277.pagepulse.audit.checks.Severity
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -45,6 +53,10 @@ class AuditEngine(
         private const val PREVIEW_HEIGHT_DP = 640
         private const val SCROLL_THRESHOLD_PX = 48
         private const val PNG_QUALITY = 100
+        private const val TEXT_ZOOM_PERCENT = 200
+        private const val TEXT_ZOOM_NORMAL = 100
+        private const val MAX_CONSOLE_ERRORS = 20
+        private val findingsJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
     }
 
     private var webView: WebView? = null
@@ -55,11 +67,29 @@ class AuditEngine(
     private var runStartElapsed = 0L
     private var state = AuditRunState()
 
+    // Phase-4 audit signals collected across loads.
+    private val consoleErrors = mutableListOf<String>()
+    private var httpError: String? = null
+    private var sslError: String? = null
+    private var requestedUrl: String? = null
+    private var redirectedTo: String? = null
+    private val widthFindings = LinkedHashMap<String, Finding>()
+
     fun attach(wv: WebView) {
         webView = wv
         wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
             if (state.mode == RunMode.MANUAL && scrollY != oldScrollY) {
                 onManualScroll(scrollY)
+            }
+        }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                if (consoleMessage?.messageLevel() == ConsoleMessage.MessageLevel.ERROR &&
+                    consoleErrors.size < MAX_CONSOLE_ERRORS
+                ) {
+                    consoleErrors.add(consoleMessage.message())
+                }
+                return true
             }
         }
         pendingStart?.let { (url, mode) ->
@@ -82,6 +112,12 @@ class AuditEngine(
         }
         job?.cancel()
         runStartElapsed = SystemClock.elapsedRealtime()
+        consoleErrors.clear()
+        httpError = null
+        sslError = null
+        requestedUrl = null
+        redirectedTo = null
+        widthFindings.clear()
         state = AuditRunState(url = url, mode = mode, phase = Phase.LOADING)
         onUpdate(state)
         job = scope.launch { runScripted(url, mode) }
@@ -143,8 +179,12 @@ class AuditEngine(
             // Walker may have left the page scrolled — captures start at top.
             eval(wv, PageWalker.jsScrollTo(0.0))
             delay(STEP_SETTLE_MS)
+
+            textZoomPass(wv)
+
             for (width in Width.entries) {
                 if (width.dp != state.widthDp) loadAndSettle(wv, url, width)
+                runChecks(wv, width)
                 captureFullPage(wv, width, File(shotsDir, "w${width.dp}.png"))
                 push(
                     TranscriptEntry(
@@ -155,6 +195,7 @@ class AuditEngine(
                     ),
                 )
             }
+            finalizeScore(shotsDir)
             setPhase(Phase.DONE)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -241,10 +282,35 @@ class AuditEngine(
                 val client = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, finishedUrl: String?) {
                         view?.webViewClient = WebViewClient()
+                        if (finishedUrl != null && requestedUrl != null &&
+                            !sameTarget(requestedUrl!!, finishedUrl)
+                        ) {
+                            redirectedTo = finishedUrl
+                        }
                         if (cont.isActive) cont.resume(Unit)
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: android.webkit.WebResourceRequest?,
+                        errorResponse: android.webkit.WebResourceResponse?,
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            httpError = "${errorResponse?.statusCode} ${errorResponse?.reasonPhrase ?: ""}"
+                        }
+                    }
+
+                    override fun onReceivedSslError(
+                        view: WebView?,
+                        handler: android.webkit.SslErrorHandler?,
+                        error: android.webkit.SslError?,
+                    ) {
+                        sslError = "primaryError=${error?.primaryError}"
+                        handler?.cancel() // never proceed past an SSL error
                     }
                 }
                 wv.webViewClient = client
+                requestedUrl = url
                 wv.loadUrl(url)
             }
         }
@@ -268,6 +334,92 @@ class AuditEngine(
         wv.draw(canvas)
         FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out) }
         bmp.recycle()
+    }
+
+    /** Tier-1: 200% text pass at the current width, then restore. */
+    private suspend fun textZoomPass(wv: WebView) {
+        wv.settings.textZoom = TEXT_ZOOM_PERCENT
+        delay(STEP_SETTLE_MS)
+        val zoomPayload = unquote(eval(wv, ChecksJs.TEXT_ZOOM_OVERFLOW))
+        if (zoomPayload?.contains("\"over\":true") == true) {
+            addFinding(
+                Finding(
+                    id = "textzoom-overflow",
+                    dim = Score.DIM_SPACING,
+                    severity = Severity.WARN,
+                    message = "Horizontal overflow at 200% text size",
+                ),
+            )
+        }
+        wv.settings.textZoom = TEXT_ZOOM_NORMAL
+        delay(STEP_SETTLE_MS)
+    }
+
+    private suspend fun runChecks(wv: WebView, width: Width) {
+        val payload = unquote(eval(wv, ChecksJs.FULL))
+        ChecksJs.parse(payload)?.let { p ->
+            ChecksJs.toFindings(p, width.dp).forEach { addFinding(it) }
+        }
+    }
+
+    private fun addFinding(f: Finding) {
+        // First observation wins: width-independent ids dedupe across widths.
+        if (!widthFindings.containsKey(f.id)) {
+            widthFindings[f.id] = f
+            state = state.copy(findings = widthFindings.values.toList())
+            onUpdate(state)
+        }
+    }
+
+    /** Merge width findings + transport/console signals → score + JSON. */
+    private fun finalizeScore(shotsDir: File) {
+        val all = LinkedHashMap<String, Finding>()
+        widthFindings.values.forEach { all.putIfAbsent(it.id, it) }
+        redirectedTo?.let { rt ->
+            all["transport-redirect"] = Finding(
+                id = "transport-redirect",
+                dim = Score.DIM_STATE,
+                severity = Severity.INFO,
+                message = "Page redirected during load (ended at $rt)",
+            )
+        }
+        httpError?.let { he ->
+            all["transport-http"] = Finding(
+                id = "transport-http",
+                dim = Score.DIM_STATE,
+                severity = Severity.ERROR,
+                message = "HTTP error loading page: $he",
+            )
+        }
+        sslError?.let { se ->
+            all["transport-ssl"] = Finding(
+                id = "transport-ssl",
+                dim = Score.DIM_STATE,
+                severity = Severity.ERROR,
+                message = "SSL error loading page (load aborted): $se",
+            )
+        }
+        if (consoleErrors.isNotEmpty()) {
+            all["hygiene-console"] = Finding(
+                id = "hygiene-console",
+                dim = Score.DIM_STATE,
+                severity = Severity.WARN,
+                message = "${consoleErrors.size} console error(s), e.g. " +
+                    consoleErrors.first().take(80),
+            )
+        }
+        val findings = all.values.toList()
+        val result = Score.compute(findings)
+        state = state.copy(findings = findings, score = result.total)
+        onUpdate(state)
+        runCatching {
+            File(shotsDir, "findings.json").writeText(findingsJson.encodeToString(findings))
+        }
+    }
+
+    private fun sameTarget(a: String, b: String): Boolean {
+        val strip = { u: String -> u.substringAfter("://").removePrefix("www.").trimEnd('/') }
+        return strip(a) == strip(b)
     }
 
     private suspend fun eval(wv: WebView, js: String): String? =
