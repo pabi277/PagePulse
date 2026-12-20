@@ -68,4 +68,5 @@ dependencies {
 detekt {
     buildUponDefaultConfig = true
     parallel = true
+    config.setFrom(rootProject.files("config/detekt.yml"))
 }
