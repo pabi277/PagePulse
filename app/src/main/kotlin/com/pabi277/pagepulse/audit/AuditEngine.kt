@@ -300,13 +300,19 @@ class AuditEngine(
                         }
                     }
 
-                    override fun onReceivedSslError(
+                    // SDK 37 removed android.webkit.SslError; SSL failures
+                    // surface here instead. Default WebView behaviour already
+                    // CANCELS the load on SSL errors (never proceed).
+                    override fun onReceivedError(
                         view: WebView?,
-                        handler: android.webkit.SslErrorHandler?,
-                        error: android.webkit.SslError?,
+                        request: android.webkit.WebResourceRequest?,
+                        error: android.webkit.WebResourceError?,
                     ) {
-                        sslError = "primaryError=${error?.primaryError}"
-                        handler?.cancel() // never proceed past an SSL error
+                        if (request?.isForMainFrame == true &&
+                            error?.errorCode == ERROR_FAILED_SSL_HANDSHAKE
+                        ) {
+                            sslError = error.description?.toString() ?: "SSL handshake failed"
+                        }
                     }
                 }
                 wv.webViewClient = client
