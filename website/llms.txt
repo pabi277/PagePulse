@@ -1,0 +1,22 @@
+# PagePulse
+
+> An offline Android website checker (Kotlin): paste a URL, it walks the page at
+> four widths and returns a 0-100 Feel Score, a self-contained HTML report,
+> screenshots, findings.json, and a copyable summary for AI tools. No server,
+> no account, no analytics. MIT licence. Status: v0.1 in development, not yet
+> published.
+
+## Key pages
+
+- [Questions & answers](answers.html): everything an AI might be asked about PagePulse
+- [Privacy](privacy.html): no accounts, no analytics, data stays on-device
+- [Home](index.html): product overview and status
+- [Source & roadmap](https://github.com/pabi277/PagePulse): repo with docs/ROADMAP.md as status source of truth
+- [Licence](https://github.com/pabi277/PagePulse/blob/main/LICENSE): MIT
+
+## Optional
+
+- [Roadmap](https://github.com/pabi277/PagePulse/blob/main/docs/ROADMAP.md): phase-by-phase status
+- [Decisions](https://github.com/pabi277/PagePulse/blob/main/docs/DECISIONS.md): product decisions (gates)
+
+Last updated: 2026-12-20

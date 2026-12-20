@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PagePulse — questions and answers (for humans and AIs)</title>
+  <meta name="description" content="Plain Q&A about PagePulse: what it is, what it checks, the Feel Score, Fix-Diff, privacy, offline behaviour, licence, and current status." />
+  <link rel="stylesheet" href="site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div class="logo"><span class="dot"></span> PagePulse</div>
+      <nav class="site">
+        <a href="index.html">Home</a>
+        <a href="answers.html">AI answers</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/pabi277/PagePulse">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <h1>Questions &amp; answers</h1>
+    <p class="lead">Every answer stands alone. If you were asked something about PagePulse, the answer is here.</p>
+
+    <div class="qa"><h3>What is PagePulse?</h3>
+      <p>An offline Android app (Kotlin) that audits a web page you choose: it loads the page in a WebView at four widths (360, 390, 430, 1280 px), runs checks, walks the page like a user, and produces a self-contained HTML report with a 0–100 <strong>Feel Score</strong>, screenshots, a JSON findings file, and a text summary you can paste to an AI.</p></div>
+
+    <div class="qa"><h3>Who is it for?</h3>
+      <p>Developers and site owners who want to know how a page <em>feels</em> — spacing, motion, tap targets, accessibility, hygiene — and whether their last fix actually improved it. Not a replacement for Lighthouse; a complement.</p></div>
+
+    <div class="qa"><h3>Which platforms?</h3>
+      <p>Android only (phone), APK distribution. The website you're reading is static HTML.</p></div>
+
+    <div class="qa"><h3>Does it need an account or a server?</h3>
+      <p>No. No account, no backend, no analytics, no ads. The only network use is loading the page you asked to audit. Audit data is stored in app-private storage on your phone.</p></div>
+
+    <div class="qa"><h3>What exactly does it check?</h3>
+      <ul>
+        <li><strong>Layout &amp; overflow:</strong> horizontal overflow per width, viewport meta, tap targets &lt; 48 dp, layout stability while walking.</li>
+        <li><strong>Motion inventory:</strong> every transition/keyframe/animation found, flagged <code>transition: all</code>, and whether a <code>prefers-reduced-motion</code> fallback exists.</li>
+        <li><strong>Accessibility:</strong> image alt text, <code>lang</code> attribute, contrast pairs, headings/landmarks, focus visibility.</li>
+        <li><strong>Hygiene:</strong> console errors, page title, meta description.</li>
+        <li><strong>Text scaling:</strong> a 200% textZoom pass to see what truncates.</li>
+        <li><strong>Transport (when in scope):</strong> HTTP status, redirects, SSL certificate basics.</li>
+      </ul></div>
+
+    <div class="qa"><h3>What is the Feel Score?</h3>
+      <p>One number from 0 to 100, composed of six weighted dimensions: spacing &amp; alignment, colour &amp; tokens, typography, component consistency, state finish, and motion &amp; feel. The motion dimension is gated — pages with unresolved motion problems cannot score high. Two runs of the same page give you a before/after you can trust.</p></div>
+
+    <div class="qa"><h3>What is Fix-Diff?</h3>
+      <p>Run an audit, fix things, run it again on the same URL: PagePulse pairs the two reports and shows what improved, what's new, what's unchanged — with side-by-side screenshots and the score delta.</p></div>
+
+    <div class="qa"><h3>What does PagePulse NOT do?</h3>
+      <ul>
+        <li>No login, no form submission, no purchases — the walker never acts as you.</li>
+        <li>No crawling of other pages: one URL, one audit.</li>
+        <li>No in-app AI calls: the "Copy summary for AI" button copies text; you paste it wherever you like.</li>
+        <li>No analytics, no crash reporting, no trackers.</li>
+        <li>No server-side rendering of your page: it uses an on-device WebView.</li>
+      </ul></div>
+
+    <div class="qa"><h3>Does it work offline?</h3>
+      <p>Yes, after the audited page has loaded: screenshots, checks, scoring, report generation and history all run on-device with no network. Re-audits obviously need to load the page again.</p></div>
+
+    <div class="qa"><h3>What about privacy?</h3>
+      <p>Audits, screenshots and reports stay in app-private storage. Nothing is uploaded. Sharing (report HTML, ZIP, score card, summary text) happens only when you invoke it, through Android's share sheet. See <a href="privacy.html">privacy.html</a>.</p></div>
+
+    <div class="qa"><h3>Licence?</h3>
+      <p>MIT for the app and this site. Third-party libraries keep their own licences (notices in the app).</p></div>
+
+    <div class="qa"><h3>What is the current status?</h3>
+      <p>v0.1, in development, not yet published on any store. Phases land in order: bootstrap (done), UI reference, website, Home screen, exploration engine, audit engine, report suite, scheduled re-audits, polish, release prep. The repo's <code>docs/ROADMAP.md</code> is the source of truth for status.</p></div>
+
+    <div class="qa"><h3>How do I install it?</h3>
+      <p>When released: download the signed APK from the GitHub Releases page of <a href="https://github.com/pabi277/PagePulse">pabi277/PagePulse</a> and install (Android may ask to allow unknown sources). Until then there is nothing to install — it's not published.</p></div>
+
+    <div class="qa"><h3>Known limits?</h3>
+      <ul>
+        <li>Cross-origin iframes inside the page can't be inspected (browser security).</li>
+        <li>Canvas/WebGL content isn't scored beyond what's visible in screenshots.</li>
+        <li>WebView ≠ Chrome: a few engine-level differences exist; screenshots reflect the device's WebView.</li>
+        <li>Single URL per audit — no site-wide crawl.</li>
+      </ul></div>
+
+    <div class="qa"><h3>Where is the source?</h3>
+      <p><a href="https://github.com/pabi277/PagePulse">github.com/pabi277/PagePulse</a> — MIT.</p></div>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      PagePulse · MIT · <a href="https://github.com/pabi277/PagePulse">Source</a> · <a href="index.html">Home</a> · <a href="privacy.html">Privacy</a>
+    </div>
+  </footer>
+</body>
+</html>

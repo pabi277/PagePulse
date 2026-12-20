@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PagePulse — know how your site feels, from your phone</title>
+  <meta name="description" content="PagePulse is an offline Android website checker. Paste a URL, it walks the page at four widths, and gives you a Feel Score, a self-contained report, and a summary you can paste to your AI." />
+  <meta property="og:title" content="PagePulse — know how your site feels, from your phone" />
+  <meta property="og:description" content="Offline Android website checker: Feel Score, motion inventory, Fix-Diff, share-to-AI summary. No server, no account." />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div class="logo"><span class="dot"></span> PagePulse</div>
+      <nav class="site">
+        <a href="index.html">Home</a>
+        <a href="answers.html">AI answers</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/pabi277/PagePulse">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <span class="badge">v0.1 · IN DEVELOPMENT · NOT YET PUBLISHED</span>
+    <h1>Know how your site <em>feels</em> — from your phone.</h1>
+    <p class="lead">
+      PageSpeed tells you how fast. PagePulse tells you how it feels — and whether your fix worked.
+      Paste a URL, let it walk the page at four widths, and get a Feel Score with every finding,
+      a report you can keep, and a summary you can paste straight to your AI.
+    </p>
+    <a class="btn" href="https://github.com/pabi277/PagePulse">Get it on GitHub (APK) — when released</a>
+    <a class="btn ghost" href="answers.html">Questions an AI would ask?</a>
+
+    <h2>The 30-second flow</h2>
+    <div class="flow">
+      <span class="step">1 · Paste URL</span><span class="arr">→</span>
+      <span class="step">2 · It walks the page</span><span class="arr">→</span>
+      <span class="step">3 · Feel Score + findings</span><span class="arr">→</span>
+      <span class="step">4 · Share to your AI</span>
+    </div>
+
+    <h2>What it checks</h2>
+    <div class="grid">
+      <div class="card"><div class="ico" style="background:#e6f7f5;color:var(--seed-dark)">▦</div>
+        <h3>Layout &amp; overflow</h3>
+        <p>Horizontal overflow at 360/390/430/1280 px, viewport meta, tap targets under 48 dp, and 200% text survival.</p></div>
+      <div class="card"><div class="ico" style="background:#eef2f6;color:var(--info)">◐</div>
+        <h3>Motion inventory</h3>
+        <p>Every transition, keyframe and animation on the page — including banned <code>transition: all</code> — plus whether a reduced-motion fallback exists.</p></div>
+      <div class="card"><div class="ico" style="background:#fef3c7;color:#b45309">◎</div>
+        <h3>Accessibility</h3>
+        <p>Alt text, lang attribute, contrast pairs, headings and landmarks, focus visibility.</p></div>
+      <div class="card"><div class="ico" style="background:#fee2e2;color:var(--error)">✓</div>
+        <h3>Page hygiene</h3>
+        <p>Console errors, title, meta description, and the small things that quietly cost trust.</p></div>
+      <div class="card"><div class="ico" style="background:#dcfce7;color:#15803d">♥</div>
+        <h3>Feel Score</h3>
+        <p>One number 0–100 across six dimensions — including motion — so you can compare before/after your fix.</p></div>
+    </div>
+
+    <h2>What you get</h2>
+    <div class="chips">
+      <span class="chip">report.html (self-contained)</span>
+      <span class="chip">findings.json</span>
+      <span class="chip">4 screenshots</span>
+      <span class="chip">score-card PNG</span>
+      <span class="chip">ZIP bundle</span>
+      <span class="chip">Fix-Diff</span>
+      <span class="chip">Copy summary for AI</span>
+    </div>
+
+    <div class="privacy">
+      <strong>No server. No account. No analytics.</strong> The page you audit is the only thing
+      ever loaded from the network; your audits, screenshots and reports stay on your phone until
+      <em>you</em> share them. MIT licensed, open source.
+    </div>
+    <p class="note">Illustrative score dial (not a product screenshot — real report shots land here after the report phase).</p>
+    <div class="dial" style="margin-top:6px"><b>78</b><span>Feel Score</span></div>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      PagePulse · MIT · <a href="https://github.com/pabi277/PagePulse">github.com/pabi277/PagePulse</a>
+      · <a href="answers.html">AI answers</a> · <a href="privacy.html">Privacy</a>
+      · Status: in development; features land phase by phase (see roadmap in the repo).
+    </div>
+  </footer>
+</body>
+</html>
