@@ -23,6 +23,8 @@ style:
   # URL/host validation is guard-clause heavy by nature.
   ReturnCount:
     excludeGuardClauses: true
+
+complexity:
   # Compose screen signatures are callback lists by convention; grouping
   # them into an actions object would only move the parameter count.
   LongParameterList:
