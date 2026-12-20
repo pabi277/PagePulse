@@ -30,6 +30,10 @@ object Score {
     const val TOTAL_CAP_MOTION_WARN = 85
 
     private const val BASE = 10.0
+    private const val SCORE_SCALE = 10.0
+    private const val TOTAL_MAX = 100
+    private const val MOTION_DIM_CAP_ERROR = 4.0
+    private const val MOTION_DIM_CAP_WARN = 7.0
     private const val DEDUCT_ERROR = 2.0
     private const val DEDUCT_WARN = 1.0
     private const val DEDUCT_INFO = 0.5
@@ -40,7 +44,7 @@ object Score {
         applyMotionGate(dims, findings)
 
         val mean = dims.values.average()
-        var total = round(mean * 10.0).toInt()
+        var total = round(mean * SCORE_SCALE).toInt()
         val motionErrors = findings.any { it.dim == DIM_MOTION && it.severity == Severity.ERROR }
         val motionWarns = findings.any { it.dim == DIM_MOTION && it.severity == Severity.WARN }
         if (motionErrors) total = minOf(total, TOTAL_CAP_MOTION_ERROR)
@@ -48,7 +52,7 @@ object Score {
 
         return ScoreResult(
             dims = dims,
-            total = total.coerceIn(0, 100),
+            total = total.coerceIn(0, TOTAL_MAX),
             motionGated = motionErrors || motionWarns,
         )
     }
@@ -70,7 +74,7 @@ object Score {
     private fun applyMotionGate(dims: MutableMap<String, Double>, findings: List<Finding>) {
         val motionErrors = findings.any { it.dim == DIM_MOTION && it.severity == Severity.ERROR }
         val motionWarns = findings.any { it.dim == DIM_MOTION && it.severity == Severity.WARN }
-        if (motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 4.0)
-        if (motionWarns && !motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), 7.0)
+        if (motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), MOTION_DIM_CAP_ERROR)
+        if (motionWarns && !motionErrors) dims[DIM_MOTION] = minOf(dims.getValue(DIM_MOTION), MOTION_DIM_CAP_WARN)
     }
 }
