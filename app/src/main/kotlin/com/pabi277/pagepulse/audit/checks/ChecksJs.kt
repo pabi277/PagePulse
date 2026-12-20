@@ -49,6 +49,9 @@ data class ChecksPayload(
  */
 object ChecksJs {
 
+    /** Small-tap-target count above which the finding escalates to ERROR. */
+    private const val TAP_ERROR_THRESHOLD = 5
+
     val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     fun parse(payload: String?): ChecksPayload? {
@@ -101,7 +104,7 @@ object ChecksJs {
             if (small > 0) {
                 out = out.add(
                     "tap-small-$widthDp", "spacing",
-                    if (small > 5) Severity.ERROR else Severity.WARN,
+                    if (small > TAP_ERROR_THRESHOLD) Severity.ERROR else Severity.WARN,
                     "$small of ${it.count ?: 0} tap targets under 48dp" +
                         if (it.sample.isNotEmpty()) " (e.g. ${it.sample.joinToString(", ")})" else "",
                     widthDp,
