@@ -3,6 +3,8 @@ package com.pabi277.pagepulse.audit
 import kotlinx.serialization.Serializable
 
 /** Audit viewport widths in dp (starter scope: 360/390/430/1280). */
+// The dp values ARE the domain data, not arithmetic (detekt MagicNumber).
+@Suppress("MagicNumber")
 enum class Width(val dp: Int, val label: String) {
     W360(360, "360"),
     W390(390, "390"),

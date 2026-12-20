@@ -79,7 +79,7 @@ fun AuditRunScreen(
                 .padding(innerPadding),
         ) {
             if (state.phase == Phase.MANUAL) {
-                ManualBody(state, onFinishManual, onWebViewReady)
+                ManualBody(onFinishManual, onWebViewReady)
             } else {
                 ScriptedBody(state, onWebViewReady)
             }
@@ -109,7 +109,6 @@ private fun ScriptedBody(state: AuditRunState, onWebViewReady: (WebView) -> Unit
 
 @Composable
 private fun ManualBody(
-    state: AuditRunState,
     onFinishManual: () -> Unit,
     onWebViewReady: (WebView) -> Unit,
 ) {

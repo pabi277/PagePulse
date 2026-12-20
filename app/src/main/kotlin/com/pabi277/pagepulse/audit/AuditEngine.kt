@@ -44,6 +44,7 @@ class AuditEngine(
         private const val STEP_SETTLE_MS = 350L
         private const val PREVIEW_HEIGHT_DP = 640
         private const val SCROLL_THRESHOLD_PX = 48
+        private const val PNG_QUALITY = 100
     }
 
     private var webView: WebView? = null
@@ -265,7 +266,7 @@ class AuditEngine(
         val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         wv.draw(canvas)
-        FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out) }
         bmp.recycle()
     }
 
