@@ -1,5 +1,8 @@
 package com.pabi277.pagepulse.screenshots
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
@@ -115,6 +118,33 @@ class HomeScreensRoboTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-pending.png")
+    }
+
+    @Test
+    fun homeClipboardBanner() {
+        val app = RuntimeEnvironment.getApplication()
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("url", "https://clipboard.example.org/pricing"))
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.waitUntil(timeoutMillis = 10_000) {
+            vm.state.value.clipboardSuggestion != null
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-clipboard.png")
+    }
+
+    @Test
+    fun homeLoadingFirstFrame() {
+        // Capture the initial LOADING state before the index read lands —
+        // no waitForIdle, so the queued coroutine hasn't resolved yet.
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-loading.png")
     }
 
     @Test
