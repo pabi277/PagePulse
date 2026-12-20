@@ -62,18 +62,23 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
-- Phase 0 ✅ **bootstrap green** — run 50676343493 (2026-12-20),
-  `app-progress-apk` 11,550,386 bytes shows the hello screen. Docs set,
-  frozen snapshot, renamed starter, CI (unit+lint+detekt+security scan)
-  all landed. CI bring-up fixes recorded in the phase record.
+- Phase 4 ✅ **audit engine + Feel Score** — run 50691067592
+  (2026-12-20), `app-progress-apk` green; injected checks JS (layout,
+  motion inventory + `transition: all` gate, a11y, hygiene), stable-id
+  findings, Feel Score with motion gate (model numbers recorded in
+  `docs/phases/04-audit-engine.md`), `findings.json`, transport/console
+  signals (SSL via `ERROR_FAILED_SSL_HANDSHAKE` — SDK 37 dropped
+  `SslError`). Visual Pass self-review 49/60 (owner ratification
+  pending). Phases 0–3 also ✅ (see `docs/phases/`).
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
   references agent-generated · stack Option A (Konsta/Tailwind/Vite).
-- Next: **phase 0-D — UI reference (agent-generated, approval pending owner ratification)** — parts:
-  0-D.1 generate design options in chat → 0-D.2 owner approves →
-  0-D.3 tokens + mapping frozen in `docs/UI-REFERENCE.md` /
-  `design/reference/`.
+- Next: **phase 5 — report & share** — parts:
+  5.1 self-contained `report.html` (score, six-dim bars, findings from
+  `findings.json`, thumbnails, motion inventory) · 5.2 "Copy summary for
+  AI" plain-text block · 5.3 share intent (+ ZIP export) · 5.4 Visual
+  Pass + record.
 - Open risks / owner items: confirm A35 Android version (release pass) ·
   Channel-A work is now agent-generated (no owner inputs needed) ·
   detekt 1.23.8 on Gradle 9.7.1 is the one version-risk on first CI — if
@@ -83,9 +88,9 @@ weak chat and treat its output as final.
 
 1. Read `docs/ROADMAP.md`, `docs/DECISIONS.md`, and the latest
    `docs/phases/` record — trust the repo, not memory.
-2. Implement **phase 0-D** (or the commanded phase), all its parts,
+2. Implement **phase 5** (or the commanded phase), all its parts,
    evidence-first.
 3. End with: CI green (incl. no-device gate) + `app-progress-apk` ·
-   `docs/phases/0-D-<slug>.md` · roadmap row ✅ · this file updated ·
+   `docs/phases/05-report-share.md` · roadmap row ✅ · this file updated ·
    short report · **the next-chat prompt printed in chat** (thinking-model
    request first) · stop at the approval gate.
