@@ -14,9 +14,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.pabi277.pagepulse.audit.AuditRunState
+import com.pabi277.pagepulse.audit.Phase
+import com.pabi277.pagepulse.audit.RunMode
+import com.pabi277.pagepulse.audit.TranscriptEntry
 import com.pabi277.pagepulse.data.AuditIndex
 import com.pabi277.pagepulse.data.AuditRecord
 import com.pabi277.pagepulse.ui.AppRoot
+import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
 import com.pabi277.pagepulse.ui.home.HistoryStatus
 import com.pabi277.pagepulse.ui.home.HomeViewModel
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
@@ -122,6 +127,51 @@ class HomeScreensRoboTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-run.png")
+    }
+
+    @Test
+    fun auditWalkFrame() {
+        // State-driven frame: mid-walk checklist + live transcript.
+        compose.setContent {
+            PagePulseTheme {
+                AuditRunScreen(
+                    state = AuditRunState(
+                        url = "https://news.ycombinator.com",
+                        mode = RunMode.SCRIPTED,
+                        phase = Phase.WALKING,
+                        widthDp = 360,
+                        transcript = listOf(
+                            TranscriptEntry(0, "load", note = "https://news.ycombinator.com"),
+                            TranscriptEntry(1200, "observe", note = "no horizontal overflow"),
+                            TranscriptEntry(2400, "scroll", target = "0.25", note = "scrolled to 25%"),
+                            TranscriptEntry(3600, "find-menu", note = "no safe menu candidate", ok = false),
+                            TranscriptEntry(4800, "tap-menu", note = "no safe menu candidate found"),
+                        ),
+                    ),
+                    onBack = {}, onCancel = {}, onFinishManual = {}, onWebViewReady = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase3-walk.png")
+    }
+
+    @Test
+    fun auditManualFrame() {
+        compose.setContent {
+            PagePulseTheme {
+                AuditRunScreen(
+                    state = AuditRunState(
+                        url = "https://example.com",
+                        mode = RunMode.MANUAL,
+                        phase = Phase.MANUAL,
+                    ),
+                    onBack = {}, onCancel = {}, onFinishManual = {}, onWebViewReady = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase3-manual.png")
     }
 
     @Test
