@@ -137,6 +137,9 @@ class AuditEngine(
                 runWalker(wv)
             }
 
+            // Walker may have left the page scrolled — captures start at top.
+            eval(wv, PageWalker.jsScrollTo(0.0))
+            delay(STEP_SETTLE_MS)
             for (width in Width.entries) {
                 if (width.dp != state.widthDp) loadAndSettle(wv, url, width)
                 captureFullPage(wv, width, File(shotsDir, "w${width.dp}.png"))
