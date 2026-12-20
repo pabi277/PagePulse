@@ -137,13 +137,22 @@ class HomeScreensRoboTest {
     }
 
     @Test
-    fun homeLoadingFirstFrame() {
-        // Capture the initial LOADING state before the index read lands —
-        // no waitForIdle, so the queued coroutine hasn't resolved yet.
-        val vm = appVm()
+    fun homeLoadingState() {
+        // Deterministic: drive the LOADING state directly instead of racing
+        // the index read (the racy first attempt captured READY instead).
         compose.setContent {
-            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+            PagePulseTheme {
+                com.pabi277.pagepulse.ui.home.HomeScreen(
+                    state = com.pabi277.pagepulse.ui.home.HomeUiState(
+                        historyStatus = HistoryStatus.LOADING,
+                    ),
+                    onUrlChange = {}, onAudit = {}, onClipboardUse = {},
+                    onClipboardDismiss = {}, onOpenRecord = {}, onDeleteRecord = {},
+                    onRetryHistory = {},
+                )
+            }
         }
+        compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-loading.png")
     }
 
