@@ -44,7 +44,16 @@ jobs:
       - name: Run unit tests, lint, detekt, and build debug APK
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon lintDebug detekt testDebugUnitTest assembleDebug
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain lintDebug detekt testDebugUnitTest assembleDebug 2>&1 | tee gradle-build.log || {
+            echo "::group::Gradle failure excerpt"
+            grep -nE "FAILURE:|What went wrong|^\* Try:|^e: |error:" -A6 gradle-build.log | tail -100 || tail -60 gradle-build.log
+            echo "::endgroup::"
+            grep -nE "FAILURE:|What went wrong|^e: |error:|Could not|Unsupported" gradle-build.log | head -40 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            exit 1
+          }
       - name: Security scan (per-phase gate; full audit is the release phase)
         run: |
           chmod +x ./scripts/security-scan.sh
