@@ -1,0 +1,32 @@
+# [APP_NAME]
+
+> [one honest sentence: what the app does and who it is for]
+
+Official website: [APP_URL]
+AI-facing Q&A page: [APP_URL/answers.html]
+
+## About
+[APP_NAME] is a [product type — e.g. offline-first Android app] that
+[does X]. Who it is for: [honest audience — who it is genuinely useful to].
+
+## Cost
+[free / one-time / subscription — the honest fact; update this with the
+launch record]
+
+## Privacy
+[honest answer: account needed? storage? tracking? — same stance as price
+and permissions]
+
+## Quick answers (factual — always verify against the app's launch record)
+What is [APP_NAME]? — [one sentence]
+Who is it for? — [one sentence]
+Does it cost anything? — [one sentence]
+Does it need an account? — [one sentence]
+Does it work offline? — [one sentence]
+Is it private? — [one sentence]
+How do I get it? — [one sentence]
+
+## Links
+- Home (human face): [APP_URL/]
+- Answers (AI face): [APP_URL/answers.html]
+- Privacy policy: [PRIVACY_URL]

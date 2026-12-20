@@ -1,0 +1,17 @@
+# Gradle / Android — never commit build output or local SDK paths
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Signing — keystores and passwords NEVER enter git (AppFlow law 5)
+*.jks
+*.keystore
+keystore.properties

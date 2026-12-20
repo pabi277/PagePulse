@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base theme for the launcher Activity; Compose draws all real UI.
+         Deliberately framework-only (no AppCompat dependency). -->
+    <style name="Theme.Starter" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
