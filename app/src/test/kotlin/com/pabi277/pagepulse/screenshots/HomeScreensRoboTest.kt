@@ -104,28 +104,49 @@ class HomeScreensRoboTest {
     }
 
     @Test
-    fun auditPendingAfterTypingUrl() {
+    fun auditPendingScreen() {
+        // Deterministic frame: drive the state machine directly (the UI
+        // input pipeline has its own strict test below).
         val vm = appVm()
         compose.setContent {
             PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
         }
         waitFor(vm, HistoryStatus.READY)
-        // Re-query the node after each step: recomposition between click
-        // and input made the stale handle drop text (flaked once in CI).
-        compose.onNode(hasSetTextAction()).performClick()
-        compose.waitForIdle()
-        compose.onNode(hasSetTextAction()).performTextInput("example.com")
-        // The interaction must actually land in state — a no-op capture
-        // would silently produce a wrong Visual-Pass frame (bit us once).
+        vm.onUrlChange("example.com")
+        vm.onAuditClick()
         compose.waitUntil(timeoutMillis = 15_000) {
-            vm.state.value.urlInput == "example.com"
-        }
-        compose.onNodeWithText("Audit page").performClick()
-        compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText("Audit engine lands in phase 4.", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-pending.png")
+    }
+
+    @Test
+    fun urlFieldAcceptsTyping() {
+        // Strict end-to-end input check, isolated from the frame tests so
+        // a flake here can't poison Visual-Pass evidence.
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("example.com")
+        try {
+            compose.waitUntil(timeoutMillis = 15_000) {
+                vm.state.value.urlInput == "example.com"
+            }
+        } catch (e: Throwable) {
+            val nodes = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+            throw AssertionError(
+                "typing did not land: urlInput='${vm.state.value.urlInput}' " +
+                    "history=${vm.state.value.historyStatus} " +
+                    "editableNodes=$nodes " +
+                    "clipboard='${vm.state.value.clipboardSuggestion}'",
+                e,
+            )
+        }
     }
 
     @Test
