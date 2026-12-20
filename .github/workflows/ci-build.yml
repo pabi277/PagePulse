@@ -49,7 +49,10 @@ jobs:
             echo "::group::Gradle failure excerpt"
             grep -nE "FAILURE:|What went wrong|^\* Try:|^e: |error:" -A6 gradle-build.log | tail -100 || tail -60 gradle-build.log
             echo "::endgroup::"
-            grep -nE "FAILURE:|What went wrong|^e: |error:|Could not|Unsupported" gradle-build.log | head -40 | while IFS= read -r l; do
+            awk '/What went wrong:/{f=1} f{print} /Try:/{if(f){exit}}' gradle-build.log | head -40 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            grep -nE "Execution failed|Exception|not found|No matching|cannot|Cannot|^e: " gradle-build.log | head -20 | while IFS= read -r l; do
               echo "::error::${l}"
             done
             exit 1
