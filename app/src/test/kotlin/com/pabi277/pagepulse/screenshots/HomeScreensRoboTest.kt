@@ -146,9 +146,9 @@ class HomeScreensRoboTest {
                     state = com.pabi277.pagepulse.ui.home.HomeUiState(
                         historyStatus = HistoryStatus.LOADING,
                     ),
-                    onUrlChange = {}, onAudit = {}, onClipboardUse = {},
-                    onClipboardDismiss = {}, onOpenRecord = {}, onDeleteRecord = {},
-                    onRetryHistory = {},
+                    onUrlChange = {}, onAudit = {}, onWatchManual = {},
+                    onClipboardUse = {}, onClipboardDismiss = {},
+                    onOpenRecord = {}, onDeleteRecord = {}, onRetryHistory = {},
                 )
             }
         }
