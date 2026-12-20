@@ -79,7 +79,7 @@ class ScoreTest {
     }
 
     @Test
-    fun `total is always within 0..100`() {
+    fun `total is always within zero to one hundred`() {
         val worst = Score.ALL_DIMS.flatMap { dim ->
             (1..9).map { f("$dim$it", dim, Severity.ERROR) }
         }
