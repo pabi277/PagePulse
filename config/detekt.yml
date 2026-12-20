@@ -2,12 +2,24 @@
 # in app/build.gradle.kts). Only deviations from defaults live here.
 # detekt 1.23.8 schema: rule sets are top-level keys (naming, style, ...).
 naming:
-  # Compose functions are PascalCase by convention.
+  # Compose functions are PascalCase by convention; JVM tests use backticked
+  # descriptive names by convention.
   FunctionNaming:
     active: true
-    ignoreAnnotated: ['Composable']
+    ignoreAnnotated: ['Composable', 'Test']
 style:
   # Preview functions are consumed by the IDE/preview renderer, not called
   # from production code.
   UnusedPrivateMember:
     ignoreAnnotated: ['Preview', 'Composable']
+  # Compose DSL pragmatics (documented deviation, agent decision 2026-12-20):
+  # dp/sp literals arrive as property declarations (tokens) and as arguments
+  # to Modifier extension chains (height(8.dp)) — both are design tokens,
+  # not magic arithmetic.
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreNamedArgument: true
+    ignoreExtensionFunctions: true
+  # URL/host validation is guard-clause heavy by nature.
+  ReturnCount:
+    excludeGuardClauses: true

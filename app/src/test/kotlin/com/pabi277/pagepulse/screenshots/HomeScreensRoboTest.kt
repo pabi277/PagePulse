@@ -1,0 +1,141 @@
+package com.pabi277.pagepulse.screenshots
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.pabi277.pagepulse.data.AuditIndex
+import com.pabi277.pagepulse.data.AuditRecord
+import com.pabi277.pagepulse.ui.AppRoot
+import com.pabi277.pagepulse.ui.home.HistoryStatus
+import com.pabi277.pagepulse.ui.home.HomeViewModel
+import com.pabi277.pagepulse.ui.theme.PagePulseTheme
+import java.io.File
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Phase-2 Visual Pass evidence: real Compose renders, recorded by Roborazzi
+ * in CI (`-Proborazzi.test.record=true`) and committed under
+ * docs/visual-pass/phase-2/ by the workflow's screenshot step.
+ * Frame = 390×844 phone (the UI reference size).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
+class HomeScreensRoboTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before
+    fun clearHistory() {
+        File(RuntimeEnvironment.getApplication().filesDir, "audits").deleteRecursively()
+    }
+
+    private fun appVm() = HomeViewModel(RuntimeEnvironment.getApplication())
+
+    private fun waitFor(vm: HomeViewModel, status: HistoryStatus) {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            vm.state.value.historyStatus == status
+        }
+    }
+
+    @Test
+    fun homeContent() {
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(
+                AuditRecord("a", "https://news.ycombinator.com", now, 78, 12),
+                AuditRecord("b", "https://example.com/pricing", now - 60_000, 91, 3),
+                AuditRecord("c", "https://staging.internal.tools", now - 3_600_000, null, 27),
+            ),
+        )
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-content.png")
+    }
+
+    @Test
+    fun homeEmpty() {
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-empty.png")
+    }
+
+    @Test
+    fun homeError() {
+        val dir = File(RuntimeEnvironment.getApplication().filesDir, "audits").apply { mkdirs() }
+        File(dir, "index.json").writeText("{ corrupt")
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.ERROR)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-error.png")
+    }
+
+    @Test
+    fun auditPendingAfterTypingUrl() {
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onNode(hasSetTextAction()).performTextInput("example.com")
+        compose.onNodeWithText("Audit page").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-pending.png")
+    }
+
+    @Test
+    fun homeContentDark() {
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(AuditRecord("a", "https://news.ycombinator.com", now, 78, 12)),
+        )
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme(darkTheme = true) { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-dark.png")
+    }
+
+    @Test
+    fun homeContentLargeFont() {
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(AuditRecord("a", "https://news.ycombinator.com", now, 78, 12)),
+        )
+        val vm = appVm()
+        compose.setContent {
+            // 200% system font scale — the state from the UI reference.
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = 1f, fontScale = 2f),
+            ) {
+                PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+            }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-home-largefont.png")
+    }
+}

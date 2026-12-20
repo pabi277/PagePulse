@@ -20,7 +20,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # contents:write lets the test job commit Visual-Pass screenshots back to
+  # the branch ([skip ci] in the message prevents a loop).
+  contents: write
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -45,7 +47,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           set -o pipefail
-          ./gradlew --no-daemon --console=plain lintDebug detekt testDebugUnitTest assembleDebug 2>&1 | tee gradle-build.log || {
+          ./gradlew --no-daemon --console=plain lintDebug detekt testDebugUnitTest assembleDebug -Proborazzi.test.record=true 2>&1 | tee gradle-build.log || {
             echo "::group::Gradle failure excerpt"
             grep -nE "FAILURE:|What went wrong|^\* Try:|^e: |error:" -A6 gradle-build.log | tail -100 || tail -60 gradle-build.log
             echo "::endgroup::"
@@ -64,6 +66,35 @@ jobs:
         run: |
           chmod +x ./scripts/security-scan.sh
           ./scripts/security-scan.sh
+      - name: Commit Visual Pass screenshots (evidence for the phase gate)
+        run: |
+          if ! ls app/build/outputs/roborazzi/*.png >/dev/null 2>&1; then
+            echo "No Roborazzi outputs — nothing to commit"
+            exit 0
+          fi
+          DIR="docs/visual-pass/latest"
+          mkdir -p "$DIR"
+          rm -f "$DIR"/*.png
+          cp app/build/outputs/roborazzi/*.png "$DIR"/
+          git config user.name "pabi277"
+          git config user.email "chakraborttypabi2772006@gmail.com"
+          git add "$DIR"
+          if git diff --cached --quiet; then
+            echo "Screenshots unchanged"
+            exit 0
+          fi
+          git commit -m "CI: Visual Pass screenshots (roborazzi) [skip ci]"
+          # The agent may have pushed newer code while this run was going;
+          # rebase the evidence commit and never fail the gate on a push race.
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push || echo "::warning::screenshot commit push rejected — evidence lands on the next run"
+      - name: Upload Visual Pass screenshots (parallel copy of the evidence)
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-pass-screenshots
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: warn
+          retention-days: 30
       - name: Upload progress APK (the downloadable result of this phase)
         uses: actions/upload-artifact@v7
         with:

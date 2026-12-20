@@ -1,61 +1,49 @@
 package com.pabi277.pagepulse
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import com.pabi277.pagepulse.ui.AppRoot
+import com.pabi277.pagepulse.ui.home.SharedSeed
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * The whole starter app: one activity, one screen.
- *
- * AppFlow rhythm: this file is what your first phase chat will grow —
- * one phase = one screen/feature, ending with a green CI run and an APK
- * you can open on your phone.
+ * One activity. Handles the launcher intent and the share-target intent
+ * (ACTION_SEND → prefill URL on Home), then hands off to AppRoot.
  */
 class MainActivity : ComponentActivity() {
+
+    private val sharedSeed = MutableStateFlow<SharedSeed?>(null)
+    private var seedCounter = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        seedFrom(intent)?.let { sharedSeed.value = it }
         setContent {
+            // collectAsState: a share arriving via onNewIntent must
+            // recompose the tree (plain .value would read once, stale).
+            val seed by sharedSeed.collectAsState()
             PagePulseTheme {
-                PagePulseScreen()
+                AppRoot(sharedSeed = seed)
             }
         }
     }
-}
 
-@Composable
-fun PagePulseScreen(modifier: Modifier = Modifier) {
-    Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "PagePulse",
-                style = MaterialTheme.typography.headlineMedium
-            )
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        seedFrom(intent)?.let { sharedSeed.value = it }
     }
-}
 
-@Preview(showBackground = true)
-@Composable
-private fun PagePulseScreenPreview() {
-    PagePulseTheme {
-        PagePulseScreen()
+    private fun seedFrom(intent: Intent?): SharedSeed? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+        seedCounter += 1
+        return SharedSeed(id = seedCounter, url = text)
     }
 }
