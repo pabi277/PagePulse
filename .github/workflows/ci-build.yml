@@ -55,6 +55,9 @@ jobs:
             grep -nE "Execution failed|Exception|not found|No matching|cannot|Cannot|^e: " gradle-build.log | head -20 | while IFS= read -r l; do
               echo "::error::${l}"
             done
+            grep -nE "\.kt:[0-9]+:[0-9]+" gradle-build.log | head -40 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
             exit 1
           }
       - name: Security scan (per-phase gate; full audit is the release phase)
