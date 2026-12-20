@@ -114,11 +114,14 @@ class HomeScreensRoboTest {
         waitFor(vm, HistoryStatus.READY)
         vm.onUrlChange("example.com")
         vm.onAuditClick()
+        // The real audit-run screen replaces the old placeholder: wait for
+        // its loading phase label (Robolectric's WebView never finishes
+        // loading, so the run legitimately sits in LOADING here).
         compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("Audit engine lands in phase 4.", substring = true)
+            compose.onAllNodesWithText("Loading page", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-pending.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-run.png")
     }
 
     @Test
