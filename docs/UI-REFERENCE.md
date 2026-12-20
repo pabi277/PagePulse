@@ -15,10 +15,15 @@
 
 - Stack (DECIDE-ONCE, one only): **Option A — Vite + Tailwind + Konsta UI
   (Material theme) + Lucide** — default per frozen `web-ui-references.md`
-  §7; agent decision 2026-12-20, reversible on objection (re-approval if changed)
+  §7; agent decision 2026-12-20. Built versions: Vite 8.4.4, React 19.3.1,
+  Konsta 5.6.0, Tailwind 4.3.5, lucide-react 1.94.0 (pinned in
+  design/reference/package-lock.json, checked 2026-12-20)
 - Location: `design/reference/` (disposable; never shipped, never in the APK)
-- Preview: pending — agent presents options in chat at phase 0-D; owner
-  approves in chat (date to record)
+- Preview: **draft v0.1 built 2026-12-20** — 12 phone-framed states at
+  `design/reference/` (Vite build, served as live preview + `npm run build`
+  output). Owner approval PENDING (owner asleep 2026-12-20 night, granted
+  build autonomy "do as you like"; ratification requested on return —
+  tokens NOT frozen until then)
 
 ## Play Store comparables — behavior research only
 
@@ -37,8 +42,9 @@
 
 ## Approval
 
-- *(pending phase 0-D — owner approves generated options in chat; record
-  date + stack + what was approved here and in docs/DECISIONS.md)*
+- 2026-12-20 — agent BUILT draft v0.1 autonomously (owner granted overnight
+  autonomy; ratification explicitly pending). **Tokens not frozen; no app UI
+  phase may claim approval until the owner ratifies or corrects in chat.**
 - Changes after approval (direction changes re-open the gate):
   - *(none yet)*
 
@@ -61,13 +67,23 @@
 
 ## Tokens (frozen on approval — app theme is generated from these)
 
-- Colours (hex): seed/primary [ ] · surface [ ] · background [ ] ·
-  error [ ] · text primary/secondary [ ] · dark scheme checked [ ]
-  *(bootstrap theme in `ui/theme/Theme.kt` is a placeholder until freeze)*
-- Type scale → Material 3 roles: [role: size/weight → typography role] *(pending)*
-- Spacing: 4/8dp scale · screen padding [ ] · gaps [ ] · row height [ ] *(pending)*
-- Shape/elevation: radii [ ] · elevation levels [ ] *(pending)*
-- Icons: [Lucide — one set, web↔Compose parity] · Font: [pending]*
+- Colours (hex) — DRAFT (candidates, freeze on approval):
+  seed/primary **#00A99D** (pulse teal; Konsta Material tonal pairs derived
+  automatically — e.g. light primary #1E6A63, dark primary #00675F) ·
+  surface light #FFFFFF / dark #111A2A · background light #F7F9FA-ish /
+  dark **#0B1220** · error **#E5484D** · warn **#F5A524** · info
+  **#3B82F6** · ok **#22C55E** · text primary **#0F172A** · text secondary
+  **#64748B** · dark scheme present in reference state 5
+- Type scale → Material 3 roles — DRAFT: title 28/34 bold · headline 22/28
+  semibold · body 16/24 · label 14/20 medium · caption 12/16 · tabular
+  numerals for scores (Roboto) — mapped to Material3 typography roles at freeze
+- Spacing — DRAFT: 4/8 scale · screen padding 16 · card gap 12 · row height
+  ~56 (list) — screen padding/gaps to confirm at freeze
+- Shape/elevation — DRAFT: card radius 14–16 · button radius 12 (square
+  Material fill) · chip/pill 999 · elevation = hairline borders + soft
+  shadows (calm instrument look)
+- Icons: **Lucide** (one set, web↔Compose parity) · Font: **Roboto**
+  (system on Android — zero APK cost)
 
 ## Component inventory (= the app's Compose checklist)
 

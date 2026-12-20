@@ -20,3 +20,7 @@ keystore.properties
 design/private-play-reference/
 design/private-mockups/
 SECURITY-AUDIT.md
+
+# Reference-site build (never ships in APK)
+node_modules/
+dist/
