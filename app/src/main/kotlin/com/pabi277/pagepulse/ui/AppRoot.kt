@@ -92,32 +92,46 @@ fun AppRoot(
                 viewModel.refreshHistory()
             }
         }
-        is Screen.AuditRun -> {
-            val runVm: AuditRunViewModel = viewModel(key = "audit-run-$auditRunSeq")
-            LaunchedEffect(runVm) {
-                runVm.events.collect { event ->
-                    when (event) {
-                        AuditRunViewModel.Event.Finished,
-                        AuditRunViewModel.Event.Cancelled,
-                        -> screen = Screen.Home
-                    }
-                }
-            }
-            val runState by runVm.state.collectAsState()
-            AuditRunScreen(
-                state = runState,
-                onBack = { runVm.cancel(); screen = Screen.Home },
-                onCancel = runVm::cancel,
-                onFinishManual = runVm::finishManual,
-                onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
-                modifier = modifier,
-            )
-            // Kick off once composition has created the WebView (attach
-            // flushes this as pending if it lands first).
-            LaunchedEffect(runVm, current) {
-                runVm.start(current.url, current.mode)
+        is Screen.AuditRun -> AuditRunHost(
+            run = current,
+            runSeq = auditRunSeq,
+            onExit = { screen = Screen.Home },
+            modifier = modifier,
+        )
+    }
+}
+
+/** Audit-run screen + its per-run ViewModel + one-shot exit events. */
+@Composable
+private fun AuditRunHost(
+    run: Screen.AuditRun,
+    runSeq: Int,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val runVm: AuditRunViewModel = viewModel(key = "audit-run-$runSeq")
+    LaunchedEffect(runVm) {
+        runVm.events.collect { event ->
+            when (event) {
+                AuditRunViewModel.Event.Finished,
+                AuditRunViewModel.Event.Cancelled,
+                -> onExit()
             }
         }
+    }
+    val runState by runVm.state.collectAsState()
+    AuditRunScreen(
+        state = runState,
+        onBack = { runVm.cancel(); onExit() },
+        onCancel = runVm::cancel,
+        onFinishManual = runVm::finishManual,
+        onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
+        modifier = modifier,
+    )
+    // Kick off once composition has created the WebView (attach flushes
+    // this as pending if it lands first).
+    LaunchedEffect(runVm, run) {
+        runVm.start(run.url, run.mode)
     }
 }
 

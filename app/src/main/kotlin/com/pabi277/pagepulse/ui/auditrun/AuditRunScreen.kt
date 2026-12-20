@@ -38,6 +38,9 @@ import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.TranscriptEntry
 import com.pabi277.pagepulse.audit.Width
 
+private const val MS_PER_SECOND = 1000L
+private const val TRANSCRIPT_TAIL = 40
+
 /**
  * Audit run screen: progress checklist + live transcript + the WebView
  * (scripted) or an interactive WebView with Finish (manual watch mode).
@@ -189,10 +192,10 @@ private fun TranscriptList(entries: List<TranscriptEntry>) {
         modifier = Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        entries.takeLast(40).forEach { e ->
+        entries.takeLast(TRANSCRIPT_TAIL).forEach { e ->
             Text(
                 buildString {
-                    append("+").append(e.elapsedMs / 1000).append("s ")
+                    append("+").append(e.elapsedMs / MS_PER_SECOND).append("s ")
                     append(e.action)
                     e.target?.let { append(" · ").append(it) }
                     e.note?.let { append(" — ").append(it) }
