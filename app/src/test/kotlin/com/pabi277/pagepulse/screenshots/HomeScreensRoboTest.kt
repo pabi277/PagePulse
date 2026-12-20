@@ -104,12 +104,14 @@ class HomeScreensRoboTest {
             PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
         }
         waitFor(vm, HistoryStatus.READY)
-        val field = compose.onNode(hasSetTextAction())
-        field.performClick()
-        field.performTextInput("example.com")
+        // Re-query the node after each step: recomposition between click
+        // and input made the stale handle drop text (flaked once in CI).
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("example.com")
         // The interaction must actually land in state — a no-op capture
         // would silently produce a wrong Visual-Pass frame (bit us once).
-        compose.waitUntil(timeoutMillis = 10_000) {
+        compose.waitUntil(timeoutMillis = 15_000) {
             vm.state.value.urlInput == "example.com"
         }
         compose.onNodeWithText("Audit page").performClick()
