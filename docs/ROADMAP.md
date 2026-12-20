@@ -13,7 +13,7 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 
 | # | Phase (2–4 parts) | Done means | Status |
 |---|---|---|---|
-| 0 | **Bootstrap + hello** — frozen AppFlow snapshot (`knowledge/`+`templates/`) · docs set + LICENSE (MIT) + README · renamed starter (`com.pabi277.pagepulse`) · CI: unit + lint + detekt + security scan + `app-progress-apk` | CI green; APK opens on the hello screen | 🚧 |
+| 0 | **Bootstrap + hello** — frozen AppFlow snapshot (`knowledge/`+`templates/`) · docs set + LICENSE (MIT) + README · renamed starter (`com.pabi277.pagepulse`) · CI: unit + lint + detekt + security scan + `app-progress-apk` | CI green; APK opens on the hello screen | ✅ |
 | 0-D | **UI reference (agent-generated)** — agent designs options in chat (owner supplies no external references — decision 2026-12-20) · owner approves/corrects in chat · tokens + mapping frozen in `docs/UI-REFERENCE.md`, site at `design/reference/` | Approval recorded with date; tokens frozen; **no UI phase starts against an unapproved reference** | 📋 |
 | 1 | **Dedicated website (two faces)** — build per `docs/WEBSITE.md`: human landing + `answers.html` + `llms.txt` in `website/` | Site complete per spec; CI green with APK artifact (deploy is owner's call) | 📋 |
 | 2 | **Home + entry** — URL field + Audit button + local history list · clipboard detection · Share → PagePulse target · four states (content/loading/empty/error) + dark + large-font · tap-to-reopen | APK audits from share sheet and clipboard in one tap; screenshot tests pass | 📋 |

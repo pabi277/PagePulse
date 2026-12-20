@@ -62,16 +62,15 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
-- Phase 0 🚧 **bootstrap built, awaiting first CI run** — full docs set,
-  frozen AppFlow snapshot, renamed starter (com.pabi277.pagepulse), CI
-  workflow with lint+detekt+security scan, smoke test, LICENSE (MIT).
-  Awaiting: owner runs the handed-over commit/push commands → first green
-  run → `app-progress-apk` (hello screen).
+- Phase 0 ✅ **bootstrap green** — run 50676343493 (2026-12-20),
+  `app-progress-apk` 11,550,386 bytes shows the hello screen. Docs set,
+  frozen snapshot, renamed starter, CI (unit+lint+detekt+security scan)
+  all landed. CI bring-up fixes recorded in the phase record.
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
   references agent-generated · stack Option A (Konsta/Tailwind/Vite).
-- Next: **phase 0-D — UI reference (agent-generated)** — parts:
+- Next: **phase 0-D — UI reference (agent-generated, approval pending owner ratification)** — parts:
   0-D.1 generate design options in chat → 0-D.2 owner approves →
   0-D.3 tokens + mapping frozen in `docs/UI-REFERENCE.md` /
   `design/reference/`.
