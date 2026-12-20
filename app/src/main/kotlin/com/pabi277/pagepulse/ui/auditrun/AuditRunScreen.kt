@@ -1,7 +1,6 @@
 package com.pabi277.pagepulse.ui.auditrun
 
 import android.content.Context
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
@@ -229,7 +228,6 @@ private fun createAuditWebView(context: Context, onReady: (WebView) -> Unit): We
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.mediaPlaybackRequiresUserGesture = true
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
         webViewClient = WebViewClient()

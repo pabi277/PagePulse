@@ -116,6 +116,8 @@ class AuditEngine(
         onUpdate(state)
     }
 
+    // Engine boundary: broad catch is the point — surface any failure.
+    @Suppress("TooGenericExceptionCaught")
     private suspend fun runScripted(url: String, mode: RunMode) {
         val wv = webView ?: return
         val auditId = "a" + System.currentTimeMillis()
@@ -153,9 +155,11 @@ class AuditEngine(
                 )
             }
             setPhase(Phase.DONE)
-        } catch (t: Throwable) {
-            if (t is kotlinx.coroutines.CancellationException) throw t
-            setPhase(Phase.ERROR, t.message ?: t::class.java.simpleName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Engine boundary: any failure becomes a visible ERROR state.
+            setPhase(Phase.ERROR, e.message ?: e::class.java.simpleName)
         }
     }
 
