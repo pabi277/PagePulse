@@ -51,6 +51,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     sealed interface Event {
         data class RunAudit(val url: String) : Event
+        data class WatchManual(val url: String) : Event
     }
 
     init {
@@ -66,6 +67,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val url = UrlValidator.normalize(_state.value.urlInput) ?: return
         _state.update { it.copy(urlInput = url) }
         _events.tryEmit(Event.RunAudit(url))
+    }
+
+    fun onManualClick() {
+        val url = UrlValidator.normalize(_state.value.urlInput) ?: return
+        _state.update { it.copy(urlInput = url) }
+        _events.tryEmit(Event.WatchManual(url))
     }
 
     fun onClipboardUse() {

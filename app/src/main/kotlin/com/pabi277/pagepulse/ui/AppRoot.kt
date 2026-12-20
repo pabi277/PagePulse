@@ -1,30 +1,24 @@
 package com.pabi277.pagepulse.ui
 
-import androidx.compose.ui.unit.dp
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.material3.Text
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pabi277.pagepulse.audit.RunMode
+import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
+import com.pabi277.pagepulse.ui.auditrun.AuditRunViewModel
 import com.pabi277.pagepulse.ui.home.HomeScreen
 import com.pabi277.pagepulse.ui.home.HomeViewModel
 import com.pabi277.pagepulse.ui.home.SharedSeed
@@ -36,7 +30,7 @@ import com.pabi277.pagepulse.ui.theme.PagePulseTheme
  */
 private sealed interface Screen {
     data object Home : Screen
-    data class AuditPending(val url: String) : Screen
+    data class AuditRun(val url: String, val mode: RunMode) : Screen
 }
 
 @Composable
@@ -47,6 +41,14 @@ fun AppRoot(
 ) {
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var consumedSeedId by remember { mutableStateOf(-1L) }
+    // Fresh AuditRunViewModel per run: the key bumps AT navigation time so
+    // the AuditRun branch composes with the new key on its first pass.
+    var auditRunSeq by remember { mutableIntStateOf(0) }
+
+    fun startRun(url: String, mode: RunMode) {
+        auditRunSeq += 1
+        screen = Screen.AuditRun(url, mode)
+    }
 
     // Share-target payload arrives from the Activity as a monotonically
     // id'd seed; consume exactly once.
@@ -58,11 +60,12 @@ fun AppRoot(
         }
     }
 
-    // One-shot navigation events from the VM.
+    // One-shot navigation events from the Home VM.
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is HomeViewModel.Event.RunAudit -> screen = Screen.AuditPending(event.url)
+                is HomeViewModel.Event.RunAudit -> startRun(event.url, RunMode.SCRIPTED)
+                is HomeViewModel.Event.WatchManual -> startRun(event.url, RunMode.MANUAL)
             }
         }
     }
@@ -75,9 +78,10 @@ fun AppRoot(
                 state = state,
                 onUrlChange = viewModel::onUrlChange,
                 onAudit = viewModel::onAuditClick,
+                onWatchManual = viewModel::onManualClick,
                 onClipboardUse = viewModel::onClipboardUse,
                 onClipboardDismiss = viewModel::onClipboardDismiss,
-                onOpenRecord = { record -> screen = Screen.AuditPending(record.url) },
+                onOpenRecord = { record -> startRun(record.url, RunMode.SCRIPTED) },
                 onDeleteRecord = viewModel::onDeleteRecord,
                 onRetryHistory = viewModel::refreshHistory,
                 modifier = modifier,
@@ -88,46 +92,31 @@ fun AppRoot(
                 viewModel.refreshHistory()
             }
         }
-        is Screen.AuditPending -> AuditPendingScreen(
-            url = current.url,
-            onBack = { screen = Screen.Home },
-            modifier = modifier,
-        )
-    }
-}
-
-/**
- * Placeholder run screen until the exploration engine (phase 3) and audit
- * engine (phase 4) land — keeps the navigation path real and testable.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AuditPendingScreen(url: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Audit") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        is Screen.AuditRun -> {
+            val runVm: AuditRunViewModel = viewModel(key = "audit-run-$auditRunSeq")
+            LaunchedEffect(runVm) {
+                runVm.events.collect { event ->
+                    when (event) {
+                        AuditRunViewModel.Event.Finished,
+                        AuditRunViewModel.Event.Cancelled,
+                        -> screen = Screen.Home
                     }
-                },
+                }
+            }
+            val runState by runVm.state.collectAsState()
+            AuditRunScreen(
+                state = runState,
+                onBack = { runVm.cancel(); screen = Screen.Home },
+                onCancel = runVm::cancel,
+                onFinishManual = runVm::finishManual,
+                onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
+                modifier = modifier,
             )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "Audit engine lands in phase 4.\n\n$url",
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-            )
+            // Kick off once composition has created the WebView (attach
+            // flushes this as pending if it lands first).
+            LaunchedEffect(runVm, current) {
+                runVm.start(current.url, current.mode)
+            }
         }
     }
 }

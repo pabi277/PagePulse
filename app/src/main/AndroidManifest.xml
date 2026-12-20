@@ -2,7 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Permissions go here ONLY with user-visible justification
-         (AppFlow law 6) — the starter ships with zero permissions. -->
+         (AppFlow law 6). INTERNET: the app's entire purpose is loading the
+         page YOU asked to audit — no other network use, no backend. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
 
     <application
         android:allowBackup="true"

@@ -42,6 +42,7 @@ fun HomeScreen(
     state: HomeUiState,
     onUrlChange: (String) -> Unit,
     onAudit: () -> Unit,
+    onWatchManual: () -> Unit,
     onClipboardUse: () -> Unit,
     onClipboardDismiss: () -> Unit,
     onOpenRecord: (AuditRecord) -> Unit,
@@ -62,6 +63,7 @@ fun HomeScreen(
                 state = state,
                 onUrlChange = onUrlChange,
                 onAudit = onAudit,
+                onWatchManual = onWatchManual,
                 onClipboardUse = onClipboardUse,
                 onClipboardDismiss = onClipboardDismiss,
             )
@@ -88,6 +90,7 @@ private fun UrlSection(
     state: HomeUiState,
     onUrlChange: (String) -> Unit,
     onAudit: () -> Unit,
+    onWatchManual: () -> Unit,
     onClipboardUse: () -> Unit,
     onClipboardDismiss: () -> Unit,
 ) {
@@ -114,6 +117,13 @@ private fun UrlSection(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Audit page")
+        }
+        TextButton(
+            onClick = onWatchManual,
+            enabled = valid,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Manual watch — explore it yourself")
         }
         state.clipboardSuggestion?.let { suggestion ->
             Spacer(Modifier.height(8.dp))
@@ -171,7 +181,8 @@ private fun HomeContentPreview() {
                 ),
                 historyStatus = HistoryStatus.READY,
             ),
-            onUrlChange = {}, onAudit = {}, onClipboardUse = {}, onClipboardDismiss = {},
+            onUrlChange = {}, onAudit = {}, onWatchManual = {},
+            onClipboardUse = {}, onClipboardDismiss = {},
             onOpenRecord = {}, onDeleteRecord = {}, onRetryHistory = {},
         )
     }
@@ -183,7 +194,8 @@ private fun HomeEmptyPreview() {
     PagePulseTheme {
         HomeScreen(
             state = HomeUiState(historyStatus = HistoryStatus.READY),
-            onUrlChange = {}, onAudit = {}, onClipboardUse = {}, onClipboardDismiss = {},
+            onUrlChange = {}, onAudit = {}, onWatchManual = {},
+            onClipboardUse = {}, onClipboardDismiss = {},
             onOpenRecord = {}, onDeleteRecord = {}, onRetryHistory = {},
         )
     }
