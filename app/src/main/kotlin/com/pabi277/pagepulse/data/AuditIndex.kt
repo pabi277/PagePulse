@@ -22,11 +22,7 @@ class AuditIndex(private val root: File) {
     /** Newest first. Missing file → empty list. Unreadable/corrupt → throws IOException-ish to the caller. */
     fun read(): List<AuditRecord> {
         if (!indexFile.exists()) return emptyList()
-        val text = try {
-            indexFile.readText()
-        } catch (e: IOException) {
-            throw e
-        }
+        val text = indexFile.readText()
         val parsed = try {
             json.decodeFromString(AuditIndexFile.serializer(), text)
         } catch (e: SerializationException) {
