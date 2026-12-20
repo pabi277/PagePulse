@@ -1,11 +1,13 @@
 # PagePulse detekt config — layered on defaults (buildUponDefaultConfig = true
 # in app/build.gradle.kts). Only deviations from defaults live here.
-# Pinned with detekt 1.23.8 (see gradle/libs.versions.toml).
-rules:
-  # Compose functions are PascalCase by convention; the preview functions are
-  # consumed by the IDE/preview renderer, not called from code.
+# detekt 1.23.8 schema: rule sets are top-level keys (naming, style, ...).
+naming:
+  # Compose functions are PascalCase by convention.
   FunctionNaming:
     active: true
     ignoreAnnotated: ['Composable']
+style:
+  # Preview functions are consumed by the IDE/preview renderer, not called
+  # from production code.
   UnusedPrivateMember:
     ignoreAnnotated: ['Preview', 'Composable']
