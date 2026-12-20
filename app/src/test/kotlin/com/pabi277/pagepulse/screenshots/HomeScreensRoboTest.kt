@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -100,9 +101,19 @@ class HomeScreensRoboTest {
             PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
         }
         waitFor(vm, HistoryStatus.READY)
-        compose.onNode(hasSetTextAction()).performTextInput("example.com")
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        field.performTextInput("example.com")
+        // The interaction must actually land in state — a no-op capture
+        // would silently produce a wrong Visual-Pass frame (bit us once).
+        compose.waitUntil(timeoutMillis = 10_000) {
+            vm.state.value.urlInput == "example.com"
+        }
         compose.onNodeWithText("Audit page").performClick()
-        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Audit engine lands in phase 4.", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase2-audit-pending.png")
     }
 
@@ -130,7 +141,10 @@ class HomeScreensRoboTest {
         compose.setContent {
             // 200% system font scale — the state from the UI reference.
             CompositionLocalProvider(
-                LocalDensity provides Density(density = 1f, fontScale = 2f),
+                LocalDensity provides Density(
+                    density = LocalDensity.current.density,
+                    fontScale = 2f,
+                ),
             ) {
                 PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
             }
