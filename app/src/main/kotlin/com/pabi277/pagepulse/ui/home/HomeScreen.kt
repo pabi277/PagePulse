@@ -155,6 +155,8 @@ private fun ClipboardBanner(url: String, onUse: () -> Unit, onDismiss: () -> Uni
     }
 }
 
+// Fixture scores/dates are demo data, not arithmetic (detekt MagicNumber).
+@Suppress("MagicNumber")
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 private fun HomeContentPreview() {
