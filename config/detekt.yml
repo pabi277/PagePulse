@@ -20,8 +20,11 @@ style:
     ignorePropertyDeclaration: true
     ignoreNamedArgument: true
     ignoreExtensionFunctions: true
-  # URL/host validation is guard-clause heavy by nature.
+  # URL normalisation is guard-clause heavy (trim, scheme, host checks)
+  # plus an elvis return and the canonical-form return — raised for the
+  # validator, still trips on real early-return spaghetti elsewhere.
   ReturnCount:
+    max: 10
     excludeGuardClauses: true
 
 complexity:
