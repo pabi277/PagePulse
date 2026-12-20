@@ -43,14 +43,14 @@ import java.time.format.DateTimeFormatter
  * under detekt's per-file function threshold).
  */
 @Composable
-private fun HistoryLoading() {
+internal fun HistoryLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
     }
 }
 
 @Composable
-private fun HistoryError(onRetry: () -> Unit) {
+internal fun HistoryError(onRetry: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -69,7 +69,7 @@ private fun HistoryError(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun HistoryEmpty() {
+internal fun HistoryEmpty() {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -91,7 +91,7 @@ private fun HistoryEmpty() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistoryList(
+internal fun HistoryList(
     records: List<AuditRecord>,
     onOpenRecord: (AuditRecord) -> Unit,
     onDeleteRecord: (AuditRecord) -> Unit,
