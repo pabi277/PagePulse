@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 
 // Base palette — replaced by the frozen design tokens at phase 0-D's
 // decide-once record (AppFlow law 9), not with random picks.
+// Palette hexes are named design tokens, not arithmetic (detekt MagicNumber).
+@Suppress("MagicNumber")
 private val LightColors = lightColorScheme(
     primary = Color(0xFF0B6BCB),
     secondary = Color(0xFF5B6B7C),
@@ -20,6 +22,7 @@ private val LightColors = lightColorScheme(
     surface = Color(0xFFFDFCFB)
 )
 
+@Suppress("MagicNumber")
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF9CCBFF),
     secondary = Color(0xFFBFC7D4),

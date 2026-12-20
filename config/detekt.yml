@@ -11,6 +11,3 @@ style:
   # from production code.
   UnusedPrivateMember:
     ignoreAnnotated: ['Preview', 'Composable']
-  # Hex literals in Theme.kt are palette values (0xFFRRGGBB), not arithmetic.
-  MagicNumber:
-    ignoreHexadecimalLiterals: true
