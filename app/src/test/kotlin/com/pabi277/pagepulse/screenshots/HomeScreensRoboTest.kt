@@ -45,8 +45,14 @@ class HomeScreensRoboTest {
     val compose = createComposeRule()
 
     @Before
-    fun clearHistory() {
+    fun resetState() {
+        // Fresh history AND clipboard per test: Robolectric shadows can
+        // persist across methods, and a leftover clip changes Home's UI
+        // (banner), which perturbed the typing test's ordering.
         File(RuntimeEnvironment.getApplication().filesDir, "audits").deleteRecursively()
+        val cm = RuntimeEnvironment.getApplication()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.clearPrimaryClip()
     }
 
     private fun appVm() = HomeViewModel(RuntimeEnvironment.getApplication())
