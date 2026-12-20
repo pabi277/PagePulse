@@ -190,11 +190,15 @@ object ChecksJs {
     private fun stateFindings(p: ChecksPayload): List<Finding> {
         var out = emptyList<Finding>()
         val h = p.hygiene
-        if (h?.title.isNullOrBlank()) {
-            out = out.add("hygiene-title", "state", Severity.WARN, "Page has no title")
-        }
-        if (h?.metaDesc != true) {
-            out = out.add("hygiene-meta-desc", "state", Severity.INFO, "No meta description")
+        if (h != null) {
+            // An ABSENT section means unknown, not broken — only a present
+            // section with missing values yields findings.
+            if (h.title.isNullOrBlank()) {
+                out = out.add("hygiene-title", "state", Severity.WARN, "Page has no title")
+            }
+            if (h.metaDesc != true) {
+                out = out.add("hygiene-meta-desc", "state", Severity.INFO, "No meta description")
+            }
         }
         if (p.focusRule == false) {
             out = out.add("state-focus-style", "state", Severity.WARN,
