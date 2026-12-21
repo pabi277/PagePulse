@@ -1,5 +1,10 @@
 package com.pabi277.pagepulse.ui.auditrun
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import com.pabi277.pagepulse.ui.theme.Motion
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
