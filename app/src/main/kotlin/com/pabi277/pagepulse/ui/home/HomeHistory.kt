@@ -154,20 +154,17 @@ internal fun HistoryList(
                 }
             }
         }
-        scheduleTarget?.let { target ->
-            ScheduleDialog(
-                host = UrlValidator.hostOf(target.url),
-                onConfirm = {
-                    ReauditScheduler.schedule(context, target)
-                    if (notificationsDenied(context)) {
-                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                    scheduleTarget = null
-                    scheduleVersion++
-                },
-                onDismiss = { scheduleTarget = null },
-            )
-        }
+        ScheduleTargetDialog(
+            target = scheduleTarget,
+            onSchedule = { target ->
+                ReauditScheduler.schedule(context, target)
+                if (notificationsDenied(context)) {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                scheduleVersion++
+            },
+            onDismiss = { scheduleTarget = null },
+        )
     }
 }
 
@@ -201,6 +198,76 @@ private fun SwipeToDeleteItem(onDelete: () -> Unit, content: @Composable () -> U
             }
         },
         content = { content() },
+    )
+}
+
+
+@Composable
+private fun RowActions(
+    record: AuditRecord,
+    shareEnabled: Boolean,
+    scheduled: Boolean,
+    delta: Int?,
+    onShare: () -> Unit,
+    onScheduleClick: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        delta?.let { d ->
+            Text(
+                if (d > 0) "+$d" else "$d",
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    d > 0 -> MaterialTheme.colorScheme.primary
+                    d < 0 -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        ScoreChip(record.feelScore)
+        IconButton(onClick = onScheduleClick) {
+            Icon(
+                Icons.Default.DateRange,
+                contentDescription = if (scheduled) {
+                    "Re-audit scheduled — tap to cancel"
+                } else {
+                    "Schedule re-audit"
+                },
+                tint = if (scheduled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+        if (shareEnabled) {
+            IconButton(onClick = onShare) {
+                Icon(
+                    Icons.Default.Share,
+                    contentDescription = "Share report",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Icon(
+            Icons.Default.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ScheduleTargetDialog(
+    target: AuditRecord?,
+    onSchedule: (AuditRecord) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    target ?: return
+    ScheduleDialog(
+        host = UrlValidator.hostOf(target.url),
+        onConfirm = { onSchedule(target) },
+        onDismiss = onDismiss,
     )
 }
 
@@ -238,47 +305,13 @@ private fun HistoryRow(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            delta?.let { d ->
-                Text(
-                    if (d > 0) "+$d" else "$d",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when {
-                        d > 0 -> MaterialTheme.colorScheme.primary
-                        d < 0 -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            ScoreChip(record.feelScore)
-            IconButton(onClick = onScheduleClick) {
-                Icon(
-                    Icons.Default.DateRange,
-                    contentDescription = if (scheduled) {
-                        "Re-audit scheduled — tap to cancel"
-                    } else {
-                        "Schedule re-audit"
-                    },
-                    tint = if (scheduled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-            if (shareEnabled) {
-                IconButton(onClick = onShare) {
-                    Icon(
-                        Icons.Default.Share,
-                        contentDescription = "Share report",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Icon(
-                Icons.Default.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            RowActions(
+                record = record,
+                shareEnabled = shareEnabled,
+                scheduled = scheduled,
+                delta = delta,
+                onShare = onShare,
+                onScheduleClick = onScheduleClick,
             )
         }
     }

@@ -14,17 +14,19 @@ import android.os.Build
 object NotificationHelper {
 
     private const val CHANNEL_ID = "reaudit"
+    private const val POST_NOTIFICATIONS_SDK = 33
+    private const val CHANNEL_SDK = 26
     private const val CHANNEL_NAME = "Scheduled re-audits"
 
     fun notifyScore(context: Context, id: Int, title: String, text: String) {
-        if (Build.VERSION.SDK_INT >= 33 &&
+        if (Build.VERSION.SDK_INT >= POST_NOTIFICATIONS_SDK &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= CHANNEL_SDK) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 CHANNEL_NAME,
