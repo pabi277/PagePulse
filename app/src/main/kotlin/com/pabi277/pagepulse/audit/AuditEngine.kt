@@ -276,7 +276,7 @@ class AuditEngine(
     private fun persistentClient(): WebViewClient = object : WebViewClient() {
         override fun onPageFinished(view: WebView?, finishedUrl: String?) {
             val isManual = state.phase == Phase.MANUAL
-            if (!isManual && finishedUrl != null && requestedUrl != null && !sameTarget(requestedUrl!!, finishedUrl)) {
+            if (!isManual && finishedUrl != null && isRedirected(finishedUrl)) {
                 redirectedTo = finishedUrl
             }
             view?.let {
@@ -288,6 +288,11 @@ class AuditEngine(
                 queueManualPageCapture(finishedUrl)
             }
             loadWaiter?.let { if (it.isActive) it.complete(Unit) }
+        }
+
+        private fun isRedirected(finishedUrl: String): Boolean {
+            val req = requestedUrl ?: return false
+            return !sameTarget(req, finishedUrl)
         }
 
         override fun onReceivedHttpError(

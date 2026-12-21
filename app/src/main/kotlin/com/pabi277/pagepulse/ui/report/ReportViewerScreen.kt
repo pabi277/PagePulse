@@ -177,6 +177,7 @@ private fun ReportBody(
         ReportBuilder.diff(meta.findings, prev)?.copy(currentScore = meta.score?.total)
     }
     var previewShot by remember { mutableStateOf<String?>(null) }
+    val showPages = shouldShowPages(meta)
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -194,7 +195,7 @@ private fun ReportBody(
         }
         meta.motionReport?.let { m -> item { MotionSummaryCard(m) } }
         meta.deepHealth?.let { d -> item { DeepHealthReportCard(d) } }
-        if (meta.pages.size > 1 || (meta.runMode == "manual" && meta.pages.isNotEmpty())) {
+        if (showPages) {
             item { CrawledPagesCard(shotsDir, meta.pages, meta.runMode) { previewShot = it } }
         }
         if (meta.brokenLinks.isNotEmpty()) {
@@ -243,6 +244,9 @@ private fun ReportBody(
         ShotPreviewDialog(shotsDir = shotsDir, name = name, onDismiss = { previewShot = null })
     }
 }
+
+private fun shouldShowPages(meta: SavedReportMeta): Boolean =
+    meta.pages.size > 1 || (meta.runMode == "manual" && meta.pages.isNotEmpty())
 
 @Composable
 private fun ScoreOverviewCard(url: String, score: ScoreResult, runMode: String, pageCount: Int) {
