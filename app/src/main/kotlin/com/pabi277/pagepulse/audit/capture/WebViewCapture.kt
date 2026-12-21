@@ -42,7 +42,6 @@ object WebViewCapture {
     private const val MAX_BANDS = 8
     private const val MIN_DIM = 1
     private const val MAX_ELEMENT_DIM = 2048
-    private const val LOC_COORDS = 2
 
     data class CaptureResult(
         val ok: Boolean,
@@ -195,9 +194,15 @@ object WebViewCapture {
     private suspend fun pixelCopyView(wv: WebView): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         val activityWindow = findActivityWindow(wv.context) ?: return null
-        val loc = IntArray(LOC_COORDS)
-        wv.getLocationInWindow(loc)
-        val rect = Rect(loc[0], loc[1], loc[0] + wv.width, loc[1] + wv.height)
+        val decor = activityWindow.decorView
+        val winW = decor.width
+        val winH = decor.height
+        if (winW < MIN_DIM || winH < MIN_DIM) return null
+        // getGlobalVisibleRect honors Compose graphicsLayer scale/clip and keeps
+        // PixelCopy strictly inside the WebView bounds (no top bar, sheet, or backdrop).
+        val rect = Rect()
+        if (!wv.getGlobalVisibleRect(rect)) return null
+        if (!rect.intersect(0, 0, winW, winH)) return null
         if (rect.width() < MIN_DIM || rect.height() < MIN_DIM) return null
         val bmp = createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
         val result = withTimeoutOrNull(PIXEL_COPY_WAIT_MS) {

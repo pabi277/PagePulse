@@ -47,7 +47,7 @@ class ScoreCardRendererTest {
         assertTrue(out.length() > 1_000)
         val bitmap = BitmapFactory.decodeFile(out.absolutePath)
         assertEquals(1080, bitmap.width)
-        assertEquals(780, bitmap.height)
+        assertEquals(880, bitmap.height)
         // The card is not a flat frame: count pixels that differ from the
         // page background (0xFF0B1220).
         var nonBg = 0

@@ -220,7 +220,8 @@ object ChecksJs {
           var small = 0, sample = [];
           for (var i = 0; i < els.length && i < 400; i++) {
             var b = els[i].getBoundingClientRect();
-            if (b.width > 0 && b.height > 0 && (b.width < 48 || b.height < 48)) {
+            var offscreen = b.right <= 0 || b.bottom <= 0 || b.left < -100 || b.top < -100;
+            if (!offscreen && b.width > 0 && b.height > 0 && (b.width < 48 || b.height < 48)) {
               small++;
               if (sample.length < 5) {
                 sample.push((els[i].tagName + '.' + (els[i].className || '')).slice(0, 60));

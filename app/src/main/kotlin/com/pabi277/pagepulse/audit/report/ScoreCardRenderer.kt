@@ -14,7 +14,7 @@ import java.io.File
 object ScoreCardRenderer {
 
     private const val WIDTH = 1080
-    private const val HEIGHT = 780
+    private const val HEIGHT = 880
     private const val PAD = 64f
     private const val BRAND = 0xFF00A99D.toInt()
     private const val BG = 0xFF0B1220.toInt()

@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -361,13 +362,18 @@ private fun PersistentWebViewStage(
     state: AuditRunState,
     onWebViewReady: (WebView) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().clipToBounds()) {
         val availW = maxWidth
         val availH = maxHeight
         val isDesktopWider = state.widthDp > availW.value
         val scale = if (isDesktopWider && state.fitToWidth) (availW.value / state.widthDp) else 1f
+        val widthSpec = Width.fromDp(state.widthDp)
         val targetW = if (isDesktopWider) state.widthDp.dp else availW
-        val targetH = if (isDesktopWider && state.fitToWidth) (availH.value / scale).dp else availH
+        val targetH = when {
+            widthSpec?.isDesktop == true && state.fitToWidth -> widthSpec.defaultHeightDp.dp
+            isDesktopWider && state.fitToWidth -> (availH.value / scale).dp
+            else -> availH
+        }
         val webMod = if (isDesktopWider && !state.fitToWidth) {
             Modifier
                 .horizontalScroll(rememberScrollState())

@@ -64,6 +64,7 @@ class AuditEngine(
         private const val STEP_SETTLE_MS = 300L
         private const val HASH_SETTLE_MS = 550L
         private const val MANUAL_NAV_SETTLE_MS = 650L
+        private const val WIDTH_SETTLE_MS = 450L
         private const val MAX_SESSION_PAGES = 25
         private const val PREVIEW_HEIGHT_DP = 640
         private const val SCROLL_THRESHOLD_PX = 48
@@ -473,9 +474,8 @@ class AuditEngine(
             push(TranscriptEntry(elapsed(), "crawl", note = "[$pageNum/${targets.size}] ${pathOf(nextUrl)}"))
             lastHttpStatus = null
             httpError = null
-            val beforeIds = widthFindings.keys.toSet()
             loadAndSettle(wv, nextUrl, Width.W390)
-            captureAndRecordPage(wv, nextUrl, shotsDir, Width.W390, pageNum, "auto", 1, beforeIds)
+            captureAndRecordPage(wv, nextUrl, shotsDir, Width.W390, pageNum, "auto", 1)
         }
         SiteCrawler.crossPageFindings(sessionPages, broken).forEach { addFinding(it) }
     }
@@ -520,9 +520,8 @@ class AuditEngine(
         if (!capturedPageKeys.add(key)) return
         val width = Width.fromDp(widthDp) ?: Width.W390
         val pageNum = sessionPages.size + 1
-        val beforeIds = widthFindings.keys.toSet()
         EngineOps.waitForFontsAndFrames(wv)
-        captureAndRecordPage(wv, url, shotsDir, width, pageNum, "manual", 0, beforeIds)
+        captureAndRecordPage(wv, url, shotsDir, width, pageNum, "manual", 0)
     }
 
     @Suppress("LongParameterList")
@@ -534,9 +533,8 @@ class AuditEngine(
         pageNum: Int,
         source: String,
         depth: Int,
-        beforeIds: Set<String>,
     ) {
-        runChecks(wv, width)
+        val checkFindings = runChecks(wv, width)
         val pageDeep = inspectDeepHealth(wv, width.dp)
         val shotName = SiteCrawler.pageShotFileName(pageNum, pageUrl)
         val out = File(shotsDir, shotName)
@@ -547,8 +545,9 @@ class AuditEngine(
         } else {
             null
         }
-        val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
-        sessionPages += buildPageSummary(pageUrl, depth, wv.title, pageDeep, pageSpecific, savedName, source)
+        val deepFindings = pageDeep?.let { DeepAuditJs.toFindings(it, width.dp) }.orEmpty()
+        val pageOwnFindings = (checkFindings + deepFindings).distinctBy { it.id }
+        sessionPages += buildPageSummary(pageUrl, depth, wv.title, pageDeep, pageOwnFindings, savedName, source)
         state = state.copy(crawledPages = sessionPages.toList())
         val label = SiteCrawler.pageLabel(state.url, pageUrl)
         push(TranscriptEntry(elapsed(), if (source == "manual") "screen" else "shot", note = "$label (${res.method})"))
@@ -557,7 +556,10 @@ class AuditEngine(
 
     private suspend fun captureAllWidths(wv: WebView, url: String, shotsDir: File) {
         for (width in configuredWidths) {
-            if (width.dp != state.widthDp) loadAndSettle(wv, url, width)
+            if (width.dp != state.widthDp) {
+                loadAndSettle(wv, url, width)
+                if (width.dp > Width.W390.dp) delay(WIDTH_SETTLE_MS)
+            }
             runChecks(wv, width)
             if (width == configuredWidths.firstOrNull()) inspectMotion3d(wv, measureFps = true)
             val name = "w${width.dp}.png"
@@ -814,12 +816,13 @@ class AuditEngine(
         appendTerminal("Crawling ${targets.size} page(s):\n" + targets.joinToString("\n") { "  • ${pathOf(it)}" })
         val pages = mutableListOf(buildPageSummary(state.url, 0, wv.title, d))
         for ((i, u) in targets.drop(1).withIndex()) {
-            val beforeIds = widthFindings.keys.toSet()
             loadAndWaitUrl(wv, u)
-            runChecks(wv, Width.fromDp(state.widthDp) ?: Width.W390)
+            val width = Width.fromDp(state.widthDp) ?: Width.W390
+            val checkFindings = runChecks(wv, width)
             val pd = inspectDeepHealth(wv, state.widthDp)
-            val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
-            pages += buildPageSummary(u, 1, wv.title, pd, pageSpecific)
+            val deepFindings = pd?.let { DeepAuditJs.toFindings(it, state.widthDp) }.orEmpty()
+            val pageOwnFindings = (checkFindings + deepFindings).distinctBy { it.id }
+            pages += buildPageSummary(u, 1, wv.title, pd, pageOwnFindings)
             state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
             onUpdate(state)
             appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP ${lastHttpStatus ?: HTTP_OK}")
@@ -954,9 +957,12 @@ class AuditEngine(
         delay(STEP_SETTLE_MS)
     }
 
-    private suspend fun runChecks(wv: WebView, width: Width) {
+    private suspend fun runChecks(wv: WebView, width: Width): List<Finding> {
         val payload = EngineOps.unquote(EngineOps.evalJs(wv, ChecksJs.FULL))
-        ChecksJs.parse(payload)?.let { p -> ChecksJs.toFindings(p, width.dp).forEach { addFinding(it) } }
+        val parsed = ChecksJs.parse(payload) ?: return emptyList()
+        val found = ChecksJs.toFindings(parsed, width.dp)
+        found.forEach { addFinding(it) }
+        return found
     }
 
     private suspend fun inspectDeepHealth(wv: WebView, widthDp: Int): DeepHealthReport? {
@@ -1111,7 +1117,7 @@ class AuditEngine(
         val findings = all.values.toList()
         val computed = Score.compute(findings)
         val result = if (siteScoreOverride != null && pages.size > 1) {
-            computed.copy(total = siteScoreOverride)
+            computed.copy(total = minOf(siteScoreOverride, computed.total))
         } else {
             computed
         }
