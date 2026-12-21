@@ -183,27 +183,32 @@ object WebViewCapture {
         var destTop = initialDestTop
         var prevBottomCss = ctx.innerH
         var bandsDrawn = 1
-        for (i in 1 until bandCount) {
-            if (destTop >= ctx.targetTotalPxH) break
+        var i = 1
+        var reachedEnd = false
+        while (i < bandCount && destTop < ctx.targetTotalPxH && !reachedEnd) {
             val targetY = (i * ctx.innerH).coerceAtMost(ctx.maxScrollY)
             evalVoid(wv, "window.scrollTo(0, $targetY);")
             delay(SCROLL_SETTLE_MS)
             awaitVisualReady(wv)
             val actualY = readScrollY(wv)
-            if (actualY <= prevBottomCss - ctx.innerH) continue
-            val bmp = grabVisibleBitmap(wv)?.first ?: continue
-            val skipCss = (prevBottomCss - actualY).coerceAtLeast(0)
-            val srcTop = (skipCss * ctx.pxPerCss).roundToInt().coerceIn(0, bmp.height - 1)
-            val sliceOutH = ((bmp.height - srcTop) * ctx.outScale).roundToInt().coerceAtLeast(MIN_DIM)
-            val destBottom = (destTop + sliceOutH).coerceAtMost(ctx.targetTotalPxH)
-            val src = Rect(0, srcTop, bmp.width, bmp.height)
-            val dst = Rect(0, destTop, ctx.outW, destBottom)
-            ctx.canvas.drawBitmap(bmp, src, dst, null)
-            bmp.recycle()
-            destTop = destBottom
-            prevBottomCss = actualY + ctx.innerH
-            bandsDrawn++
-            if (actualY >= ctx.maxScrollY - SCROLL_DONE_GAP_PX) break
+            if (actualY > prevBottomCss - ctx.innerH) {
+                val bmp = grabVisibleBitmap(wv)?.first
+                if (bmp != null) {
+                    val skipCss = (prevBottomCss - actualY).coerceAtLeast(0)
+                    val srcTop = (skipCss * ctx.pxPerCss).roundToInt().coerceIn(0, bmp.height - 1)
+                    val sliceOutH = ((bmp.height - srcTop) * ctx.outScale).roundToInt().coerceAtLeast(MIN_DIM)
+                    val destBottom = (destTop + sliceOutH).coerceAtMost(ctx.targetTotalPxH)
+                    val src = Rect(0, srcTop, bmp.width, bmp.height)
+                    val dst = Rect(0, destTop, ctx.outW, destBottom)
+                    ctx.canvas.drawBitmap(bmp, src, dst, null)
+                    bmp.recycle()
+                    destTop = destBottom
+                    prevBottomCss = actualY + ctx.innerH
+                    bandsDrawn++
+                    reachedEnd = actualY >= ctx.maxScrollY - SCROLL_DONE_GAP_PX
+                }
+            }
+            i++
         }
         return destTop to bandsDrawn
     }
