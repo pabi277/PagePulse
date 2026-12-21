@@ -76,4 +76,32 @@ class PageReadinessTest {
 
         assertTrue(PageReadiness.isUniformSamples(IntArray(0)))
     }
+
+    @Test
+    fun `waits for spa loading placeholders and detects stale content sig or duplicate frames`() {
+        val parsed = PageReadiness.parseSnapshot(
+            """{"rs":"complete","textLen":68,"media":5,"elCount":30,"scrollH":800,""" +
+                """"loading":true,"contentSig":"Learn|Loading 42-unit JELET syllabus..."}""",
+        )
+        assertNotNull(parsed)
+        assertTrue(parsed!!.loading)
+        assertEquals("Learn|Loading 42-unit JELET syllabus...", parsed.contentSig)
+        assertEquals(ReadinessVerdict.WAITING_CONTENT, PageReadiness.evaluate(parsed, 100, 3, 2_000L))
+        assertEquals(
+            ReadinessVerdict.WAITING_CONTENT,
+            PageReadiness.evaluate(parsed.copy(rs = "interactive"), 100, 4, 5_000L),
+        )
+        assertEquals(ReadinessVerdict.READY, PageReadiness.evaluate(parsed, 100, 3, 10_500L))
+
+        val loaded = parsed.copy(loading = false, contentSig = "Practice|Select a quiz mode")
+        assertFalse(PageReadiness.isStableStep(parsed, loaded))
+        assertEquals(ReadinessVerdict.READY, PageReadiness.evaluate(loaded, 100, 2, 1_000L))
+
+        val frameA = IntArray(384) { i -> if (i % 7 == 0) 0xFF102030.toInt() else 0xFFFFFFFF.toInt() }
+        val frameADup = frameA.copyOf()
+        val frameB = IntArray(384) { i -> if (i % 5 == 0) 0xFF00AA88.toInt() else 0xFFEEEEEE.toInt() }
+        assertTrue(PageReadiness.isSameFrameSamples(frameA, frameADup))
+        assertFalse(PageReadiness.isSameFrameSamples(frameA, frameB))
+        assertFalse(PageReadiness.isSameFrameSamples(null, frameA))
+    }
 }

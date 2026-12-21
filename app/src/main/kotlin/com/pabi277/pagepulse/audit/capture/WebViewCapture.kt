@@ -56,6 +56,8 @@ object WebViewCapture {
     private const val BLANK_MARGIN_FRAC = 0.04f
     private const val PAINT_RETRY_MS = 350L
     private const val PAINT_MAX_RETRIES = 8
+    private const val STALE_FRAME_RETRY_MS = 250L
+    private const val STALE_FRAME_MAX_RETRIES = 5
 
     /** Live window-space bounds published by Compose `PersistentWebViewStage`. */
     @Volatile var stageWindowBounds: Rect? = null
@@ -108,6 +110,10 @@ object WebViewCapture {
     /** True when a captured frame is virtually all one solid color (blank/white unloaded page). */
     fun isLikelyBlankBitmap(bmp: Bitmap): Boolean {
         if (bmp.width < MIN_DIM || bmp.height < MIN_DIM) return true
+        return com.pabi277.pagepulse.audit.PageReadiness.isUniformSamples(sampleGrid(bmp))
+    }
+
+    private fun sampleGrid(bmp: Bitmap): IntArray {
         val startX = (bmp.width * BLANK_MARGIN_FRAC).roundToInt().coerceIn(0, bmp.width - 1)
         val endX = (bmp.width * (1f - BLANK_MARGIN_FRAC)).roundToInt().coerceIn(startX, bmp.width - 1)
         val startY = (bmp.height * BLANK_MARGIN_FRAC).roundToInt().coerceIn(0, bmp.height - 1)
@@ -123,7 +129,7 @@ object WebViewCapture {
                 samples[idx++] = bmp.getPixel(x, y)
             }
         }
-        return com.pabi277.pagepulse.audit.PageReadiness.isUniformSamples(samples)
+        return samples
     }
 
     /** Grab a non-blank frame, retrying briefly while WebView compositor finishes painting. */
@@ -256,14 +262,37 @@ object WebViewCapture {
         val targetTotalPxH = (targetCssH * pxPerCss * outScale).roundToInt().coerceIn(bandOutH, maxTotalPxH)
         val stitched = createBitmap(outW, targetTotalPxH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(stitched)
+        val firstSamples = sampleGrid(firstBmp)
         canvas.drawBitmap(firstBmp, Rect(0, 0, firstBmp.width, firstBmp.height), Rect(0, 0, outW, bandOutH), null)
         firstBmp.recycle()
 
         val ctx = StitchContext(canvas, outW, outScale, pxPerCss, targetTotalPxH, metrics.innerH, maxScrollY)
         evalVoid(wv, jsHideFixed(bottomOnly = false))
-        val (finalY, bandsDrawn) = appendScrolledBands(wv, ctx, bandCount, bandOutH)
+        val (finalY, bandsDrawn) = appendScrolledBands(wv, ctx, bandCount, bandOutH, firstSamples)
         val finalBmp = cropHeightIfShorter(stitched, finalY)
         return writePng(finalBmp, outFile, "$method-stitch($bandsDrawn)")
+    }
+
+    private suspend fun grabFreshScrolledBitmap(
+        wv: WebView,
+        prevSamples: IntArray,
+        moved: Boolean,
+    ): Pair<Bitmap, IntArray>? {
+        var attempt = 0
+        while (attempt <= STALE_FRAME_MAX_RETRIES) {
+            val bmp = grabVisibleBitmap(wv)?.first
+            if (bmp != null) {
+                val samples = sampleGrid(bmp)
+                val stale = moved &&
+                    com.pabi277.pagepulse.audit.PageReadiness.isSameFrameSamples(prevSamples, samples)
+                if (!stale || attempt == STALE_FRAME_MAX_RETRIES) return bmp to samples
+                bmp.recycle()
+            }
+            attempt += 1
+            delay(STALE_FRAME_RETRY_MS)
+            awaitVisualReady(wv)
+        }
+        return null
     }
 
     private suspend fun appendScrolledBands(
@@ -271,9 +300,12 @@ object WebViewCapture {
         ctx: StitchContext,
         bandCount: Int,
         initialDestTop: Int,
+        initialSamples: IntArray,
     ): Pair<Int, Int> {
         var destTop = initialDestTop
         var prevBottomCss = ctx.innerH
+        var prevSamples = initialSamples
+        var prevActualY = 0
         var bandsDrawn = 1
         var i = 1
         var reachedEnd = false
@@ -284,8 +316,10 @@ object WebViewCapture {
             awaitVisualReady(wv)
             val actualY = readScrollY(wv)
             if (actualY > prevBottomCss - ctx.innerH) {
-                val bmp = grabVisibleBitmap(wv)?.first
-                if (bmp != null) {
+                val moved = actualY - prevActualY > SCROLL_END_TOLERANCE_PX
+                val grabbed = grabFreshScrolledBitmap(wv, prevSamples, moved)
+                if (grabbed != null) {
+                    val (bmp, samples) = grabbed
                     val skipCss = (prevBottomCss - actualY).coerceAtLeast(0)
                     val srcTop = (skipCss * ctx.pxPerCss).roundToInt().coerceIn(0, bmp.height - 1)
                     val sliceOutH = ((bmp.height - srcTop) * ctx.outScale).roundToInt().coerceAtLeast(MIN_DIM)
@@ -296,6 +330,8 @@ object WebViewCapture {
                     bmp.recycle()
                     destTop = destBottom
                     prevBottomCss = actualY + ctx.innerH
+                    prevSamples = samples
+                    prevActualY = actualY
                     bandsDrawn++
                     reachedEnd = actualY >= ctx.maxScrollY - SCROLL_DONE_GAP_PX
                 }

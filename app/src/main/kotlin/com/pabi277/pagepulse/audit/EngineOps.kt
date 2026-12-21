@@ -82,6 +82,17 @@ internal object EngineOps {
         return lastVerdict to blank
     }
 
+    /** Wait briefly after a hash-route switch until the SPA updates heading or main content. */
+    suspend fun waitForRouteContentChange(wv: WebView, beforeSig: String, maxWaitMs: Long) {
+        if (beforeSig.isEmpty()) return
+        val startMs = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - startMs < maxWaitMs) {
+            delay(READINESS_POLL_MS)
+            val snap = probeReadiness(wv)
+            if (snap != null && (snap.contentSig != beforeSig || snap.loading)) return
+        }
+    }
+
     /** Read one instant readiness snapshot without waiting. */
     suspend fun probeReadiness(wv: WebView): PageReadiness.ReadinessSnapshot? =
         PageReadiness.parseSnapshot(unquote(evalJs(wv, PageReadiness.JS_READINESS_STATE)))

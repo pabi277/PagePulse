@@ -68,6 +68,7 @@ class AuditEngine(
         private const val SETTLE_MS = 500L
         private const val STEP_SETTLE_MS = 300L
         private const val HASH_SETTLE_MS = 550L
+        private const val HASH_ROUTE_CHANGE_WAIT_MS = 3_000L
         private const val MANUAL_NAV_SETTLE_MS = 650L
         private const val WIDTH_SETTLE_MS = 450L
         private const val MAX_SESSION_PAGES = 25
@@ -1268,15 +1269,19 @@ class AuditEngine(
         if (current.isNotEmpty() && SiteCrawler.isSameDocumentHashChange(current, url)) {
             val frag = runCatching { URI(url).rawFragment }.getOrNull().orEmpty()
             val safe = frag.replace("\\", "\\\\").replace("'", "\\'")
+            val beforeSig = EngineOps.probeReadiness(wv)?.contentSig.orEmpty()
             requestedUrl = url
             EngineOps.evalJs(wv, "window.location.hash='#$safe'; 'ok';")
             delay(HASH_SETTLE_MS)
-            val (verdict, blank) = waitReadyWithStage(wv, MANUAL_READY_WAIT_MS)
-            return PageReadiness.LoadResult(
-                outcome = if (blank) PageReadiness.LoadOutcome.TIMED_OUT else PageReadiness.LoadOutcome.LOADED,
-                verdict = verdict,
-                blankFrame = blank,
-            )
+            EngineOps.waitForRouteContentChange(wv, beforeSig, HASH_ROUTE_CHANGE_WAIT_MS)
+            val budget = loadTimeoutMs.coerceIn(READY_MIN_BUDGET_MS, READY_MAX_BUDGET_MS)
+            val (verdict, blank) = waitReadyWithStage(wv, budget)
+            val outcome = when {
+                blank -> PageReadiness.LoadOutcome.TIMED_OUT
+                verdict == PageReadiness.ReadinessVerdict.READY -> PageReadiness.LoadOutcome.LOADED
+                else -> PageReadiness.LoadOutcome.SLOW_LOADED
+            }
+            return PageReadiness.LoadResult(outcome = outcome, verdict = verdict, blankFrame = blank)
         }
         return awaitNavigationAndReady(wv, url) { wv.loadUrl(url) }
     }

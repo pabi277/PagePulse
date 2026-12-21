@@ -20,11 +20,13 @@ object PageReadiness {
     const val MEDIA_WAIT_CAP_MS = 6_000L
     const val FONTS_WAIT_CAP_MS = 3_000L
     const val STABLE_WAIT_CAP_MS = 5_000L
+    const val SPA_LOADING_WAIT_CAP_MS = 10_000L
     const val REQUIRED_STABLE_POLLS = 2
     const val INTERACTIVE_STABLE_POLLS = 3
     const val MIN_INTERACTIVE_PROGRESS = 90
     const val BLANK_CHANNEL_TOLERANCE = 4
     const val BLANK_UNIFORM_RATIO = 0.996
+    const val SAME_FRAME_RATIO = 0.985
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -38,6 +40,8 @@ object PageReadiness {
         val elCount: Int = 0,
         val scrollH: Int = 0,
         val href: String = "",
+        val loading: Boolean = false,
+        val contentSig: String = "",
     ) {
         val hasVisibleContent: Boolean
             get() = textLen >= MIN_CONTENT_TEXT_LEN ||
@@ -100,6 +104,33 @@ object PageReadiness {
               if (o.width >= 24 && o.height >= 24) media++;
             }
             var fonts = (d.fonts && d.fonts.status) ? String(d.fonts.status) : 'loaded';
+            var contentRoot = d.querySelector('main,[role="main"],article') || b;
+            var rawContent = (contentRoot && rs !== 'loading') ? String(contentRoot.innerText || '').trim() : '';
+            var rawContentLen = rawContent.length;
+            var mainText = rawContent.slice(0, 240).replace(/\s+/g, ' ');
+            var headingEl = d.querySelector('main h1, main h2, h1, h2, header h1, header h2');
+            var headingText = headingEl ? String(headingEl.innerText || '').trim().slice(0, 80) : '';
+            var hasBusy = false;
+            var busyEls = d.querySelectorAll('[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i]');
+            for (var m = 0; m < busyEls.length && m < 16; m++) {
+              var br = busyEls[m].getBoundingClientRect();
+              if (br.width >= 16 && br.height >= 12) { hasBusy = true; break; }
+            }
+            var hasVisibleSpinner = false;
+            if (rawContentLen <= 220) {
+              var sp = d.querySelectorAll('[class*="spinner" i], [role="progressbar"]');
+              for (var k = 0; k < sp.length && k < 12; k++) {
+                var sr = sp[k].getBoundingClientRect();
+                if (sr.width >= 12 && sr.height >= 12) { hasVisibleSpinner = true; break; }
+              }
+            }
+            var loadRe = new RegExp(
+              '^(loading|fetching|please wait|initializing|preparing|hydrating)\\b' +
+              '|\\bloading\\b.{0,40}(\\.{3}|…)', 'i'
+            );
+            var hasLoadingText = rawContentLen <= 200 && loadRe.test(mainText);
+            var isLoading = rawContentLen <= 320 && (hasBusy || hasVisibleSpinner || hasLoadingText);
+            var contentSig = (headingText + '|' + mainText.slice(0, 100)).slice(0, 140);
             return JSON.stringify({
               rs: rs,
               textLen: textLen,
@@ -108,7 +139,9 @@ object PageReadiness {
               fonts: fonts,
               elCount: elCount,
               scrollH: Math.round(scrollH),
-              href: String(location.href || '').slice(0, 200)
+              href: String(location.href || '').slice(0, 200),
+              loading: isLoading,
+              contentSig: contentSig
             });
           } catch (e) {
             return '';
@@ -130,9 +163,9 @@ object PageReadiness {
     /** True when two consecutive snapshots match closely enough to consider hydration settled. */
     fun isStableStep(prev: ReadinessSnapshot?, curr: ReadinessSnapshot): Boolean {
         prev ?: return false
-        return prev.elCount == curr.elCount &&
-            prev.textLen == curr.textLen &&
-            prev.media == curr.media
+        val structureSame = prev.elCount == curr.elCount && prev.textLen == curr.textLen
+        val contentSame = prev.media == curr.media && prev.contentSig == curr.contentSig
+        return structureSame && contentSame
     }
 
     /** Evaluate whether a page is ready to audit/screenshot on a slow network or SPA. */
@@ -154,6 +187,7 @@ object PageReadiness {
         sinceWaitStartMs: Long,
     ): ReadinessVerdict {
         if (!snap.hasVisibleContent) return ReadinessVerdict.WAITING_CONTENT
+        if (snap.loading && sinceWaitStartMs < SPA_LOADING_WAIT_CAP_MS) return ReadinessVerdict.WAITING_CONTENT
         val mediaDone = snap.pendingImgs == 0 || sinceWaitStartMs >= MEDIA_WAIT_CAP_MS
         val fontsDone = snap.fonts != "loading" || sinceWaitStartMs >= FONTS_WAIT_CAP_MS
         val progressReady = webProgress >= MIN_INTERACTIVE_PROGRESS &&
@@ -175,6 +209,7 @@ object PageReadiness {
         sinceWaitStartMs: Long,
     ): ReadinessVerdict = when {
         !snap.hasVisibleContent && sinceWaitStartMs < COMPLETE_CONTENT_WAIT_MS -> ReadinessVerdict.WAITING_CONTENT
+        snap.loading && sinceWaitStartMs < SPA_LOADING_WAIT_CAP_MS -> ReadinessVerdict.WAITING_CONTENT
         snap.pendingImgs > 0 && sinceWaitStartMs < MEDIA_WAIT_CAP_MS -> ReadinessVerdict.WAITING_MEDIA
         snap.fonts == "loading" && sinceWaitStartMs < FONTS_WAIT_CAP_MS -> ReadinessVerdict.WAITING_MEDIA
         stablePolls < REQUIRED_STABLE_POLLS && sinceWaitStartMs < STABLE_WAIT_CAP_MS -> ReadinessVerdict.WAITING_STABLE
@@ -185,22 +220,28 @@ object PageReadiness {
     fun isUniformSamples(argbSamples: IntArray): Boolean {
         if (argbSamples.isEmpty()) return true
         val ref = argbSamples[0]
-        val refR = (ref ushr RED_SHIFT) and BYTE_MASK
-        val refG = (ref ushr GREEN_SHIFT) and BYTE_MASK
-        val refB = ref and BYTE_MASK
         var matching = 0
         for (px in argbSamples) {
-            val r = (px ushr RED_SHIFT) and BYTE_MASK
-            val g = (px ushr GREEN_SHIFT) and BYTE_MASK
-            val b = px and BYTE_MASK
-            val diff = maxOf(
-                kotlin.math.abs(r - refR),
-                kotlin.math.abs(g - refG),
-                kotlin.math.abs(b - refB),
-            )
-            if (diff <= BLANK_CHANNEL_TOLERANCE) matching += 1
+            if (colorsClose(px, ref)) matching += 1
         }
         return matching.toDouble() / argbSamples.size.toDouble() >= BLANK_UNIFORM_RATIO
+    }
+
+    /** True when two equally sized sample grids represent virtually the same rendered frame. */
+    fun isSameFrameSamples(prev: IntArray?, curr: IntArray): Boolean {
+        if (prev == null || prev.isEmpty() || prev.size != curr.size) return false
+        var matching = 0
+        for (i in curr.indices) {
+            if (colorsClose(prev[i], curr[i])) matching += 1
+        }
+        return matching.toDouble() / curr.size.toDouble() >= SAME_FRAME_RATIO
+    }
+
+    private fun colorsClose(a: Int, b: Int): Boolean {
+        val dr = kotlin.math.abs(((a ushr RED_SHIFT) and BYTE_MASK) - ((b ushr RED_SHIFT) and BYTE_MASK))
+        val dg = kotlin.math.abs(((a ushr GREEN_SHIFT) and BYTE_MASK) - ((b ushr GREEN_SHIFT) and BYTE_MASK))
+        val db = kotlin.math.abs((a and BYTE_MASK) - (b and BYTE_MASK))
+        return maxOf(dr, dg, db) <= BLANK_CHANNEL_TOLERANCE
     }
 
     private const val RED_SHIFT = 16
