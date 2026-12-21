@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How PagePulse works — step-by-step website audit guide</title>
+  <meta name="description" content="Step-by-step guide with real screenshots: install PagePulse, paste a URL, let it walk your page, read the Feel Score, open the report, share it to your AI, and verify fixes with Fix-Diff." />
+  <link rel="canonical" href="https://pabi277.github.io/PagePulse/how-it-works.html" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <meta property="og:title" content="How PagePulse works — step-by-step guide" />
+  <meta property="og:description" content="Install, paste a URL, walk the page, read the Feel Score, share the report to your AI, verify fixes — with real screenshots." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://pabi277.github.io/PagePulse/how-it-works.html" />
+  <meta property="og:image" content="https://pabi277.github.io/PagePulse/og-card.png" />
+  <meta property="og:site_name" content="PagePulse" />
+  <meta property="og:locale" content="en_US" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="How PagePulse works — step-by-step guide" />
+  <meta name="twitter:description" content="Install, paste a URL, walk the page, read the Feel Score, share the report to your AI, verify fixes — with real screenshots." />
+  <meta name="twitter:image" content="https://pabi277.github.io/PagePulse/og-card.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    "name": "How to audit a website with PagePulse",
+    "description": "Install the PagePulse Android app, paste a URL, let it walk the page, read the Feel Score, open the report, share it to your AI, and verify your fixes with Fix-Diff.",
+    "totalTime": "PT5M",
+    "step": [
+      { "@type": "HowToStep", "name": "Install the preview APK", "text": "Download PagePulse-debug.apk from the rolling latest-debug GitHub release and open it on your Android phone." },
+      { "@type": "HowToStep", "name": "Paste the URL you want to audit", "text": "Type a URL on the Home screen, or share a link from your browser straight into PagePulse." },
+      { "@type": "HowToStep", "name": "Let it walk the page", "text": "Auto mode waits for the page to settle, scrolls, safely taps one menu, checks the page at 360, 390, 430, 480 and 1280 dp and captures screenshots. Manual mode lets you browse while it records." },
+      { "@type": "HowToStep", "name": "Read your Feel Score", "text": "One number from 0 to 100 across spacing, colour, typography, consistency, state and motion — motion problems cap the score." },
+      { "@type": "HowToStep", "name": "Open the full report", "text": "Export a self-contained report.zip with report.html, findings.json, screenshots and a score card, or copy the AI summary straight into your chat." },
+      { "@type": "HowToStep", "name": "Fix, re-audit and compare", "text": "Fix the findings, run the audit again on the same URL, and read the Fix-Diff: new, fixed and unchanged findings plus the score delta." }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div class="logo"><span class="dot"></span> PagePulse</div>
+      <nav class="site">
+        <a href="index.html">Home</a>
+        <a href="how-it-works.html">How it works</a>
+        <a href="answers.html">AI answers</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/pabi277/PagePulse">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <span class="badge">STEP-BY-STEP GUIDE · REAL SCREENSHOTS</span>
+    <h1>How PagePulse works — <em>step by step</em></h1>
+    <p class="lead">
+      Paste a URL, watch it walk your page, get a score you can trust, and hand the whole report
+      to your AI. Here is the entire flow — every picture below is a real screenshot from the
+      current build.
+    </p>
+    <img class="hero" src="img/hero-guide.png" width="1280" height="720" alt="Illustration: a phone showing a website audit report with a score dial, surrounded by a magnifying glass, checklist and screenshot icons" />
+
+    <h2>The 30-second flow</h2>
+    <div class="flow">
+      <span class="step">1 · Paste URL</span><span class="arr">→</span>
+      <span class="step">2 · It walks the page</span><span class="arr">→</span>
+      <span class="step">3 · Feel Score + findings</span><span class="arr">→</span>
+      <span class="step">4 · Share to your AI</span>
+    </div>
+
+    <h2>Step-by-step guide</h2>
+    <div class="steps">
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n1">1</span><h3>Install the preview APK</h3></div>
+        <p>Grab <code>PagePulse-debug.apk</code> from the rolling
+          <a href="https://github.com/pabi277/PagePulse/releases/tag/latest-debug">latest-debug release</a>
+          on GitHub and open it. Android may ask you to allow installs from unknown sources —
+          that's normal for a preview build. No account, no sign-up: it just opens.</p>
+        <p><a class="btn" href="https://github.com/pabi277/PagePulse/releases/tag/latest-debug">Download the preview APK</a></p>
+      </div>
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n2">2</span><h3>Paste the URL you want to audit</h3></div>
+        <p>Type any address on the Home screen, or use Android's share sheet from your browser
+          (<strong>Share → PagePulse</strong>) to prefill it. Clipboard suggestions appear
+          automatically when you copy a link.</p>
+        <figure>
+          <img src="img/step-home.png" width="780" height="1688" loading="lazy" alt="PagePulse home screen with the URL field and recent audit history" />
+          <figcaption>Home screen — real screenshot from the current build</figcaption>
+        </figure>
+      </div>
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n3">3</span><h3>Let it walk the page</h3></div>
+        <p>Auto mode waits for fonts and SPA placeholders to settle, scrolls through the page,
+          safely taps one menu (never types, never submits), runs the 200% text-zoom pass, and
+          captures the page at every width you configured — default 360 / 390 / 430 / 480 / 1280 dp.
+          Prefer to drive yourself? Switch to <strong>Manual watch</strong> and browse freely while
+          it records screens and observations.</p>
+        <figure>
+          <img src="img/step-walk.png" width="780" height="1688" loading="lazy" alt="PagePulse audit run screen showing the walker scrolling a loaded web page" />
+          <figcaption>Audit run — the walker scrolling a live page (real screenshot)</figcaption>
+        </figure>
+      </div>
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n4">4</span><h3>Read your Feel Score</h3></div>
+        <p>When the run finishes you get one number from 0 to 100 — the <strong>Feel Score</strong> —
+          broken into six dimensions: spacing, colour, typography, consistency, state and motion.
+          Motion is gated: a page with <code>transition: all</code> or no reduced-motion fallback
+          cannot score high, no matter how tidy the rest is. Every finding is listed with its
+          severity and the width where it appeared.</p>
+        <figure>
+          <img src="img/step-score.png" width="780" height="1688" loading="lazy" alt="PagePulse score screen showing the Feel Score dial and dimension breakdown" />
+          <figcaption>The Feel Score and its six dimensions (real screenshot)</figcaption>
+        </figure>
+      </div>
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n5">5</span><h3>Open the report — or hand it to your AI</h3></div>
+        <p>Export a self-contained <code>report.zip</code>: a styled <code>report.html</code>
+          (screenshots inlined), <code>findings.json</code>, a <code>score-card.png</code> and all
+          PNG captures. Tap <strong>Copy summary for AI</strong> and paste it straight into your
+          coding agent — it carries the score, every finding, and the Fix-Diff.</p>
+        <figure>
+          <img src="img/step-report.png" width="780" height="1688" loading="lazy" alt="PagePulse report viewer showing findings and the exported report entry point" />
+          <figcaption>Report viewer — ready to share or copy for your AI (real screenshot)</figcaption>
+        </figure>
+      </div>
+
+      <div class="step-card">
+        <div class="step-head"><span class="step-num n6">6</span><h3>Fix it, re-audit, compare</h3></div>
+        <p>Fix the findings, run the audit again on the same URL, and open the
+          <strong>Fix-Diff</strong>: previous score → new score, <span class="up">+new</span> /
+          <span class="down">−fixed</span> / unchanged findings. History keeps every run, and you
+          can schedule re-audits (12 h, 24 h or weekly) to get notified when the score moves.</p>
+        <figure>
+          <img src="img/step-history.png" width="780" height="1688" loading="lazy" alt="PagePulse history list showing past audits with their scores" />
+          <figcaption>Audit history — every run kept for before/after comparison (real screenshot)</figcaption>
+        </figure>
+      </div>
+
+    </div>
+
+    <h2>What each run checks</h2>
+    <div class="chips">
+      <span class="chip">horizontal overflow per width</span>
+      <span class="chip">tap targets &lt; 48 dp</span>
+      <span class="chip">200% text zoom</span>
+      <span class="chip">transition: all</span>
+      <span class="chip">prefers-reduced-motion</span>
+      <span class="chip">3D / WebGL inventory</span>
+      <span class="chip">alt / lang / headings / landmarks</span>
+      <span class="chip">WCAG AA contrast sampling</span>
+      <span class="chip">console errors</span>
+      <span class="chip">title &amp; meta description</span>
+      <span class="chip">Core Web Vitals proxies</span>
+      <span class="chip">broken images &amp; links</span>
+      <span class="chip">HTTP / SSL problems</span>
+    </div>
+
+    <h2>Tips</h2>
+    <div class="grid">
+      <div class="card"><h3>Share → PagePulse</h3>
+        <p>Sharing a link from your browser prefills the URL field — no copy-paste needed.</p></div>
+      <div class="card"><h3>The <code>&gt;_</code> terminal</h3>
+        <p>Safe offline commands: <code>shot full</code>, <code>crawl 8</code>,
+          <code>check 3d</code>, <code>assert errors == 0</code> — chain them with
+          <code>&amp;&amp;</code>, up to 50 steps.</p></div>
+      <div class="card"><h3>Scheduled re-audits</h3>
+        <p>Set a 12 h, 24 h or weekly re-audit and get a notification only when the score
+          actually changes.</p></div>
+      <div class="card"><h3>Paste to your AI</h3>
+        <p>The summary is plain text with stable finding IDs — your agent can map them straight
+          to fixes in your codebase.</p></div>
+    </div>
+
+    <div class="privacy">
+      <strong>No server. No account. No analytics.</strong> Everything above runs on your phone;
+      the audited page is the only thing ever loaded from the network.
+      <a href="answers.html">More questions an AI would ask →</a>
+    </div>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      PagePulse · MIT · <a href="https://github.com/pabi277/PagePulse">github.com/pabi277/PagePulse</a>
+      · <a href="index.html">Home</a> · <a href="answers.html">AI answers</a> · <a href="privacy.html">Privacy</a>
+      · Screenshots are from the current development build.
+    </div>
+  </footer>
+</body>

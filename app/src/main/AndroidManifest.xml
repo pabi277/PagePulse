@@ -18,9 +18,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PagePulse">
 
+        <!-- uiMode|locale|fontScale|density: swallow these so a system
+             dark-mode / font-size / locale change mid-audit does NOT recreate
+             the Activity — recreation would tear down the running audit's
+             WebView (audit fix H1, 2026-12-21). MainActivity re-reads system
+             dark mode in onConfigurationChanged so the theme still flips. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|locale|fontScale|density"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>

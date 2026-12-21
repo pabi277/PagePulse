@@ -64,4 +64,40 @@ class AuditIndexTest {
         File(root, "index.json").writeText("{ not json")
         AuditIndex(root).read()
     }
+
+    // --- Durability & concurrency (audit fix M1, 2026-12-21) ---
+
+    @Test
+    fun `upsert keeps the original creation time`() {
+        val idx = index()
+        idx.upsert(AuditRecord("1", "https://a.com", 100L, feelScore = 50))
+        idx.upsert(AuditRecord("1", "https://a.com", 999L, feelScore = 80))
+        val rows = idx.read()
+        assertEquals(1, rows.size)
+        assertEquals(100L, rows[0].createdAtEpochMs)
+        assertEquals(80, rows[0].feelScore)
+    }
+
+    @Test
+    fun `write leaves no temp file behind`() {
+        val idx = index()
+        idx.write(listOf(AuditRecord("1", "https://a.com", 100L)))
+        assertFalse(File(tmp.root, "audits/index.json.tmp").exists())
+        assertEquals(1, idx.read().size)
+    }
+
+    @Test
+    fun `concurrent upserts never lose records`() {
+        val idx = index()
+        val threads = (0 until 8).map { t ->
+            Thread {
+                for (i in 0 until 24) {
+                    idx.upsert(AuditRecord("id-$t-$i", "https://a.com", (t * 100 + i).toLong()))
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        assertEquals(8 * 24, idx.read().size)
+    }
 }
