@@ -43,7 +43,7 @@ class ReauditWorker(
             fun finish(result: Result) {
                 if (resumed) return
                 resumed = true
-                cont.resumeWith(Result.success(result))
+                cont.resumeWith(kotlin.Result.success(result))
             }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             var engineRef: AuditEngine? = null
