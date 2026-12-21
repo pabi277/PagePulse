@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Simple placeholder mark: a white ring. Replace with your logo
-     (vector, 108dp adaptive canvas, keep content in the inner 66dp
-     safe zone or it gets cropped by the mask). -->
+<!-- PagePulse adaptive icon foreground: white pulse-wave inside a subtle ring
+     (kept inside the inner 66dp safe zone of the 108dp canvas). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -9,7 +8,13 @@
     android:viewportHeight="108">
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="8"
+        android:strokeWidth="5"
+        android:strokeAlpha="0.45"
+        android:pathData="M54,28 a26,26 0 1,0 0.01,0" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="6"
         android:strokeLineCap="round"
-        android:pathData="M54,34 a20,20 0 1,0 0.01,0" />
+        android:strokeLineJoin="round"
+        android:pathData="M31,54 L42,54 L47,41 L54,67 L61,48 L66,54 L77,54" />
 </vector>

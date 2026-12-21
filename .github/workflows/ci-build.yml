@@ -132,6 +132,38 @@ jobs:
             exit 1
           fi
           echo "::notice::size budget OK (<= 16 MiB)"
+      - name: Publish debug APK to rolling GitHub prerelease
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="latest-debug"
+          SRC=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          DEST="$RUNNER_TEMP/PagePulse-debug.apk"
+          cp "$SRC" "$DEST"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          NOTES="Latest debug progress APK from branch \`${GITHUB_REF_NAME}\` (commit \`${SHORT_SHA}\`, run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Direct \`.apk\` download — no ZIP extraction required."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Latest Debug APK (progress build)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          else
+            gh release edit "$TAG" \
+              --title "Latest Debug APK (progress build)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --latest=false
+          fi
+          gh release upload "$TAG" "$DEST" --clobber
+          DL_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/PagePulse-debug.apk"
+          echo "::notice::Direct debug APK download: ${DL_URL}"
+          echo "### Direct debug APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Download [PagePulse-debug.apk](${DL_URL}) (\`${SHORT_SHA}\`, no ZIP extraction needed)" >> "$GITHUB_STEP_SUMMARY"
 
   signed-release:
     name: Signed release AAB and APK

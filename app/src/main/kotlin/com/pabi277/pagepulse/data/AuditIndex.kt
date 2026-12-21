@@ -46,8 +46,12 @@ class AuditIndex(private val root: File) {
 
     fun delete(id: String) {
         write(read().filterNot { it.id == id })
-        // Per-audit folder (screenshots/report) is cleaned by the report
-        // storage once phase 5 lands; for now drop it if present.
+        // Per-audit folder (screenshots/report) is cleaned up alongside the index row.
         File(root, id).deleteRecursively()
+    }
+
+    /** Removes every audit record and all stored artifact folders. */
+    fun clearAll() {
+        root.deleteRecursively()
     }
 }
