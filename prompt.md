@@ -62,21 +62,21 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
-- Phase 5 ✅ **report suite** — run 50736651949 (2026-12-21),
-  `app-progress-apk` green; `report.html` (self-contained, dim bars,
-  Fix-Diff ± marks, copy-summary), `findings.json`, `score-card.png`,
-  `report.zip` (flat, paths work after unzip), FileProvider share/open
-  from DONE screen + history share icon; DONE screen now stays open
-  (Finished auto-exit removed). Visual Pass self-review 50/60 (owner
-  ratification pending). Phases 0–4 also ✅ (see `docs/phases/`).
+- Phase 6 ✅ **scheduled re-audit + notification** — run 50742018313
+  (2026-12-21), `app-progress-apk` green; WorkManager 2.12 one-shot
+  re-run (+24 h, network-bound, full headless pipeline), "Feel score
+  improved 62 → 78" notification (ScoreDelta), history trend deltas +
+  schedule calendar with rationale dialog (POST_NOTIFICATIONS justified
+  in-UI). Visual Pass self-review 51/60 (owner ratification pending).
+  Phases 0–5 also ✅ (see `docs/phases/`).
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
   references agent-generated · stack Option A (Konsta/Tailwind/Vite).
-- Next: **phase 6 — scheduled re-audit + notification** — parts:
-  6.1 WorkManager re-run of a past audit · 6.2 "Feel score improved
-  62 → 78" notification (delta from `AuditIndex.feelScore`) · 6.3
-  history trend surface · 6.4 Visual Pass + record.
+- Next: **phase 7 — polish, motion & budgets** — parts:
+  7.1 motion personality applied (calm-but-alive) · 7.2 TalkBack/a11y
+  sweep · 7.3 dark/large-font completeness · 7.4 cold-start ≤2 s /
+  report ≤5 s measured (A35 expectations) · 7.5 Visual Pass + record.
 - Open risks / owner items: confirm A35 Android version (release pass) ·
   Channel-A work is now agent-generated (no owner inputs needed) ·
   detekt 1.23.8 on Gradle 9.7.1 is the one version-risk on first CI — if
@@ -86,9 +86,9 @@ weak chat and treat its output as final.
 
 1. Read `docs/ROADMAP.md`, `docs/DECISIONS.md`, and the latest
    `docs/phases/` record — trust the repo, not memory.
-2. Implement **phase 6** (or the commanded phase), all its parts,
+2. Implement **phase 7** (or the commanded phase), all its parts,
    evidence-first.
 3. End with: CI green (incl. no-device gate) + `app-progress-apk` ·
-   `docs/phases/06-scheduled-reaudit.md` · roadmap row ✅ · this file updated ·
+   `docs/phases/07-polish-motion-budgets.md` · roadmap row ✅ · this file updated ·
    short report · **the next-chat prompt printed in chat** (thinking-model
    request first) · stop at the approval gate.
