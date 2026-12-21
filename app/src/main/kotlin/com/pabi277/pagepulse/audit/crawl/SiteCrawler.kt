@@ -85,22 +85,28 @@ object SiteCrawler {
     @Suppress("ReturnCount") // Guard-clause heavy URL normalization
     fun normalizeSameOrigin(baseUrl: String, rawHref: String): String? {
         val href = rawHref.trim()
-        val isHashHref = href.startsWith("#/") || href.startsWith("#!")
-        if (href.isEmpty() || (href.startsWith("#") && !isHashHref)) return null
-        if (NON_HTTP_SCHEMES.any { href.startsWith(it) }) return null
+        if (isIgnoredHref(href)) return null
         val base = runCatching { URI(baseUrl) }.getOrNull() ?: return null
         val resolved = runCatching { base.resolve(href) }.getOrNull() ?: return null
         val scheme = resolved.scheme?.lowercase() ?: return null
         if (!isSameHttpOrigin(scheme, base, resolved)) return null
-        val rawPath = resolved.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         val fragment = normalizeHashRoute(resolved.rawFragment)
-        val path = when {
-            fragment != null && rawPath.endsWith("/") -> rawPath
-            else -> rawPath.trimEnd('/').ifEmpty { "/" }
-        }
+        val path = cleanNormalizedPath(resolved.rawPath, fragment)
         if (ASSET_EXT.containsMatchIn(path)) return null
         val query = stripTracking(resolved.rawQuery)
         return URI(scheme, null, resolved.host.lowercase(), resolved.port, path, query, fragment).toString()
+    }
+
+    private fun isIgnoredHref(href: String): Boolean {
+        val isHashRouteHref = href.startsWith("#/") || href.startsWith("#!")
+        return href.isEmpty() ||
+            (href.startsWith("#") && !isHashRouteHref) ||
+            NON_HTTP_SCHEMES.any { href.startsWith(it) }
+    }
+
+    private fun cleanNormalizedPath(raw: String?, fragment: String?): String {
+        val p = raw?.takeIf { it.isNotEmpty() } ?: "/"
+        return if (fragment != null && p.endsWith("/")) p else p.trimEnd('/').ifEmpty { "/" }
     }
 
     /** Human-readable path preserving SPA hash routes (`/Jelet/#/practice`). */
