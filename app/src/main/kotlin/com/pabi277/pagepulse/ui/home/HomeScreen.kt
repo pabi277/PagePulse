@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,14 +47,26 @@ fun HomeScreen(
     onClipboardUse: () -> Unit,
     onClipboardDismiss: () -> Unit,
     onOpenRecord: (AuditRecord) -> Unit,
+    onReauditRecord: (AuditRecord) -> Unit = onOpenRecord,
     onShareRecord: (AuditRecord) -> Unit = {},
     onDeleteRecord: (AuditRecord) -> Unit,
     onRetryHistory: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    reauditDelayHours: Long = 24L,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = { TopAppBar(title = { Text("PagePulse") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("PagePulse") },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                },
+            )
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -78,8 +91,10 @@ fun HomeScreen(
                         HistoryList(
                             records = state.history,
                             onOpenRecord = onOpenRecord,
+                            onReauditRecord = onReauditRecord,
                             onShareRecord = onShareRecord,
                             onDeleteRecord = onDeleteRecord,
+                            reauditDelayHours = reauditDelayHours,
                         )
                     }
             }

@@ -125,4 +125,30 @@ class ReportBuilderTest {
         assertTrue(html.contains("Feel Score"))
         assertNotNull(ReportBuilder.aiSummary(input(findings = emptyList())))
     }
+
+    @Test
+    fun `inline base64 shots motion metrics and notes render safely`() {
+        val html = ReportBuilder.build(
+            input = input(),
+            inlineImages = mapOf("w360.png" to "data:image/png;base64,AAAA"),
+            motionReport = com.pabi277.pagepulse.audit.checks.MotionReport(
+                transforms3d = 3,
+                webglCanvases = 1,
+                modernCssFeatures = listOf("grid"),
+                fps = 55,
+                droppedFrames = 1,
+            ),
+            pinnedNotes = listOf("Hero <jumps> on scroll"),
+        )
+        assertTrue(html.contains("data:image/png;base64,AAAA"))
+        assertTrue(html.contains("3D &amp; CSS Performance"))
+        assertTrue(html.contains("55 fps"))
+        assertTrue(html.contains("Hero &lt;jumps&gt; on scroll"))
+        val fixPrompt = ReportBuilder.findingFixPrompt(
+            "https://example.com",
+            Finding("overflow-360", "spacing", Severity.ERROR, "Overflow", 360),
+        )
+        assertTrue(fixPrompt.contains("360dp width"))
+        assertTrue(fixPrompt.contains("overflow-360"))
+    }
 }

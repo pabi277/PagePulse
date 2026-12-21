@@ -18,12 +18,17 @@ object ReauditScheduler {
 
     const val DELAY_HOURS = 24L
 
-    fun schedule(context: Context, record: AuditRecord): Boolean {
+    fun schedule(
+        context: Context,
+        record: AuditRecord,
+        delayHours: Long = DELAY_HOURS,
+    ): Boolean {
+        val hours = delayHours.coerceAtLeast(1L)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<ReauditWorker>()
-            .setInitialDelay(DELAY_HOURS, TimeUnit.HOURS)
+            .setInitialDelay(hours, TimeUnit.HOURS)
             .setConstraints(constraints)
             .setInputData(
                 workDataOf(
@@ -40,7 +45,7 @@ object ReauditScheduler {
         )
         ScheduleStore(context).set(
             record.id,
-            System.currentTimeMillis() + DELAY_HOURS * MILLIS_PER_HOUR,
+            System.currentTimeMillis() + hours * MILLIS_PER_HOUR,
         )
         return true
     }

@@ -6,12 +6,21 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.pabi277.pagepulse.data.ThemeMode
 
-// Draft tokens from the agent-generated UI reference (docs/UI-REFERENCE.md,
-// pending owner ratification). Seed #00A99D — "pulse teal". Static brand
-// palette on purpose: dynamic color would wash out the seed (agent decision
-// 2026-12-20, reversible at ratification).
-// Palette hexes are named design tokens, not arithmetic (detekt MagicNumber).
+/** Semantic accent tokens shared across app chips, console, and report viewer. */
+@Suppress("MagicNumber")
+object SemanticColors {
+    val Ok = Color(0xFF22C55E)
+    val Warn = Color(0xFFF5A524)
+    val Info = Color(0xFF3B82F6)
+    val Error = Color(0xFFE5484D)
+    val Brand = Color(0xFF00A99D)
+    val OnOk = Color(0xFF052E16)
+}
+
+// Static brand palette (seed #00A99D — "pulse teal"): dynamic color off so
+// the brand seed survives.
 @Suppress("MagicNumber")
 private val LightColors = lightColorScheme(
     primary = Color(0xFF00A99D),
@@ -53,10 +62,17 @@ private val DarkColors = darkColorScheme(
 @Composable
 fun PagePulseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
+    content: @Composable () -> Unit,
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content
+        content = content,
     )
+}
+
+@Composable
+fun isDarkFor(mode: ThemeMode): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
 }

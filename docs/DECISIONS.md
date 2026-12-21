@@ -26,6 +26,8 @@
 - 2026-12-21 — Report / Fix-Diff / About surface? — **Keep external HTML (`report.html` + `score-card.png` + `report.zip`) for v1**; in-app screens deferred to backlog
 - 2026-12-21 — Icons & launcher token parity? — **Freeze Material Icons Core** in-app (no Lucide Compose dep) and **leave `#0B6BCB` launcher icon placeholder unchanged for now**
 - 2026-12-21 — Reference bugs & app polish? — **Update `design/reference/` now** (typos, dark icons, missing shipped states) and **queue app-side 200% font history-row reflow + semantic `ScoreChip` colors** for follow-up UI polish
+- 2026-12-21 — Full inspector upgrade (supersedes 0-D deferral of Report/Fix-Diff/About/launcher)? — **Approved all together** (`"Okay write all the features that i and you suggest together"`): persistent WebView, full-screen bottom-up sheet, deterministic offline `>_` Terminal (AI Posture A — no `eval`, no LLM key), Console tab, 3D/CSS/FPS inspector, Desktop viewport mode (`360/390/430/480/768/1280/1440/1920`, Landscape, Desktop UA), in-app Report/Fix-Diff viewer + base64 `report.html`, Settings screen, 200% font reflow, semantic `ScoreChip` colors, `#00A99D` launcher mark. `website/` remains parked.
+- 2026-12-21 — Cleartext `http://` dev server toggle? — **Deferred**; `scripts/security-scan.sh:40` blocks `usesCleartextTraffic="true"` in `app/src/main/AndroidManifest.xml`, so Settings documents Android's cleartext restriction honestly instead of weakening transport security.
 
 ## Law waivers (owner-approved exceptions to this repo's `rule.md`)
 

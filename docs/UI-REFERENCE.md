@@ -26,7 +26,12 @@
 - Earlier history:
   - 2026-12-20 — agent built draft v0.1 autonomously (overnight autonomy grant; ratification held pending this chat)
 - Changes after approval (direction changes re-open the gate):
-  - *(none yet)*
+  - **2026-12-21 — Owner re-opened baseline (`"Okay write all the features that i and you suggest together"`)**:
+    - Replaced stacked `AuditRunScreen` with **full-screen persistent WebView + draggable bottom-up sheet** (collapsed by default, 4 tabs: Steps / Checks / Console / Terminal `>_` behind a dedicated `>_` button).
+    - Added **Desktop Viewport Mode** (`360 / 390 / 430 / 480 / 768 / 1280×720 / 1440×900 / 1920×1080`, true CSS width scaling via `graphicsLayer`, Desktop UA toggle, Fit vs 1:1 pan, Landscape toggle).
+    - Added **3D Animations, CSS Level & FPS inspector**, **Console tab** (200 entries w/ filters + copy), and **deterministic offline `>_` Command Terminal** (no `eval`, no in-app LLM; AI Posture A preserved).
+    - Added in-app **Report & Fix-Diff viewer** (with swipeable before/after screenshot slider & `Copy fix` prompt), **Settings screen** (theme, double-back exit, defaults, re-audit interval, storage/clear history, About + scoring explainer), **base64 inline screenshots** in `report.html`, **200% font history-row reflow**, **semantic `ScoreChip` colors** (`<60` error / `60–79` teal / `≥80` ok), and **#00A99D launcher mark** replacing `#0B6BCB`.
+    - Deferred: cleartext `http://` dev server toggle (`scripts/security-scan.sh:40` blocks `usesCleartextTraffic="true"`; honest platform note shown in Settings instead).
 
 ## Reference
 

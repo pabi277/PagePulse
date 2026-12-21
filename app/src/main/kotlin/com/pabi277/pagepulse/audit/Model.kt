@@ -1,22 +1,69 @@
 package com.pabi277.pagepulse.audit
 
 import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.MotionReport
+import com.pabi277.pagepulse.audit.checks.ScoreResult
 import kotlinx.serialization.Serializable
 
-/** Audit viewport widths in dp (starter scope: 360/390/430/1280). */
-// The dp values ARE the domain data, not arithmetic (detekt MagicNumber).
+/**
+ * Audit viewport widths in dp. Mobile (360..480), tablet (768), and
+ * desktop research presets (1280/1440/1920).
+ */
 @Suppress("MagicNumber")
-enum class Width(val dp: Int, val label: String) {
+enum class Width(
+    val dp: Int,
+    val label: String,
+    val isDesktop: Boolean = false,
+    val defaultHeightDp: Int = 720,
+) {
     W360(360, "360"),
     W390(390, "390"),
     W430(430, "430"),
-    W1280(1280, "1280"),
+    W480(480, "480"),
+    W768(768, "768", isDesktop = false, defaultHeightDp = 1024),
+    W1280(1280, "1280", isDesktop = true, defaultHeightDp = 720),
+    W1440(1440, "1440", isDesktop = true, defaultHeightDp = 900),
+    W1920(1920, "1920", isDesktop = true, defaultHeightDp = 1080),
+    ;
+
+    companion object {
+        val DEFAULT_AUDIT_WIDTHS: List<Width> = listOf(W360, W390, W430, W480, W1280)
+        fun fromDp(dp: Int): Width? = entries.firstOrNull { it.dp == dp }
+        fun isDesktopWidth(dp: Int): Boolean = dp >= DESKTOP_MIN_DP
+        const val DESKTOP_MIN_DP = 1024
+    }
 }
 
 enum class RunMode { SCRIPTED, MANUAL }
 
+enum class SheetTab(val label: String) {
+    STEPS("Steps"),
+    CHECKS("Checks"),
+    CONSOLE("Console"),
+    TERMINAL("Terminal"),
+}
+
+enum class ConsoleLevel { LOG, INFO, WARN, ERROR }
+
+/** One live browser console or runtime error line. */
+data class ConsoleEntry(
+    val elapsedMs: Long,
+    val level: ConsoleLevel,
+    val message: String,
+    val source: String? = null,
+    val line: Int? = null,
+)
+
+/** One terminal command or result line inside the >_ console. */
+data class CommandLine(
+    val id: Long,
+    val text: String,
+    val isCommand: Boolean = false,
+    val ok: Boolean = true,
+)
+
 /**
- * One walker/manual observation. Serializable — phase 5 embeds the
+ * One walker/manual observation. Serializable — report embeds the
  * transcript in findings.json / report.html.
  */
 @Serializable
@@ -44,14 +91,29 @@ enum class Phase { LOADING, MANUAL, WALKING, CAPTURING, DONE, ERROR, CANCELLED }
 @Suppress("LongParameterList")
 data class AuditRunState(
     val url: String = "",
+    val pageTitle: String? = null,
     val mode: RunMode = RunMode.SCRIPTED,
     val phase: Phase = Phase.LOADING,
     val auditId: String? = null,
     val widthDp: Int = 360,
     val heightDp: Int = 640,
+    val activeWidths: List<Int> = listOf(360, 390, 430, 480, 1280),
+    val capturedWidths: Set<Int> = emptySet(),
+    val desktopMode: Boolean = false,
+    val landscape: Boolean = false,
+    val fitToWidth: Boolean = true,
+    val textZoomPercent: Int = 100,
     val transcript: List<TranscriptEntry> = emptyList(),
+    val console: List<ConsoleEntry> = emptyList(),
+    val terminal: List<CommandLine> = emptyList(),
     val error: String? = null,
     val findings: List<Finding> = emptyList(),
     val score: Int? = null,
+    val scoreResult: ScoreResult? = null,
+    val motionReport: MotionReport? = null,
+    val pinnedNotes: List<String> = emptyList(),
+    val manualTapCount: Int = 0,
     val reportReady: Boolean = false,
+    val highlightsActive: Boolean = false,
+    val canGoBackInPage: Boolean = false,
 )

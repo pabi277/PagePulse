@@ -27,6 +27,7 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 | 6 | **Scheduled re-audit + notification** — WorkManager re-run · "Feel score improved 62 → 78" notification · history trend | APK re-audits on schedule and notifies with the delta; permission justified in UI | ✅* |
 | 7 | **Polish, motion & budgets** — motion personality applied · a11y/TalkBack pass · dark/large-font complete · cold start ≤2 s / report ≤5 s measured | Visual Pass ≥7 each, ≥48/60; budgets measured (A35 expectations) | ✅* |
 | 8 | **Release prep** — pre-launch security review (safe summary only) · own-APK inspection + size budget · privacy policy + Data Safety · Play checklist · signed release artifact · one ~15-min device pass (airplane-mode core flow; no ads/billing applicable) | No open Critical/High; checklist green; stopped **before** submit — owner's command | 🚧 |
+| 9 | **Full-screen Inspector, `>_` Terminal, 3D/CSS, Desktop Mode, Report & Settings** — single persistent WebView (fixes manual watch white screen) · draggable bottom-up sheet (Steps/Checks/Console/Terminal `>_`) · allowlisted offline command DSL + batch paste · 3D/WebGL/CSS/FPS probe · 360/480/desktop widths + Landscape + Desktop UA · in-app Report/Fix-Diff + base64 HTML shots · Settings + History reflow + semantic ScoreChip + `#00A99D` icon | CI green (`lintDebug detekt testDebugUnitTest assembleDebug` + `≤16 MiB` APK); unit tests for DSL, 3D/CSS parser, Settings, inline report | 🚧 |
 
 ## Held / cancelled (keep visible)
 
@@ -36,7 +37,5 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 
 Sitemap multi-page audit · compare-two-URLs · PDF export · home-screen
 widget · BYO-key AI insights (needs new DECIDE-ONCE) · on-device model ·
-Play official title → AppFlow `APP_LIST.md` when confirmed · in-app
-Report / Fix-Diff (side-by-side shots) / About screens (deferred at 0-D) ·
-200% font history-row reflow + semantic `ScoreChip` colors (`<60` error /
-`≥80` ok) · replace `#0B6BCB` launcher icon placeholder with `#00A99D` mark.
+Play official title → AppFlow `APP_LIST.md` when confirmed · optional
+cleartext `http://` debug-only networkSecurityConfig (separate review).

@@ -19,46 +19,49 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Button
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pabi277.pagepulse.data.AuditRecord
 import com.pabi277.pagepulse.data.ScoreTrend
 import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.reaudit.ReauditScheduler
+import com.pabi277.pagepulse.ui.theme.SemanticColors
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/**
- * History half of the Home screen (split for file-size sanity and to stay
- * under detekt's per-file function threshold).
- */
+private const val LARGE_FONT_SCALE = 1.5f
+private const val GOOD_SCORE = 80
+private const val MID_SCORE = 60
+
 @Composable
 internal fun HistoryLoading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -69,9 +72,7 @@ internal fun HistoryLoading() {
 @Composable
 internal fun HistoryError(onRetry: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -88,9 +89,7 @@ internal fun HistoryError(onRetry: () -> Unit) {
 @Composable
 internal fun HistoryEmpty() {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -111,16 +110,17 @@ internal fun HistoryEmpty() {
 internal fun HistoryList(
     records: List<AuditRecord>,
     onOpenRecord: (AuditRecord) -> Unit,
+    onReauditRecord: (AuditRecord) -> Unit,
     onDeleteRecord: (AuditRecord) -> Unit,
     onShareRecord: (AuditRecord) -> Unit = {},
+    reauditDelayHours: Long = ReauditScheduler.DELAY_HOURS,
 ) {
     val context = LocalContext.current
-    // Bumped on every schedule/cancel so the rows re-read the store.
     var scheduleVersion by remember { mutableStateOf(0) }
     var scheduleTarget by remember { mutableStateOf<AuditRecord?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { _ -> /* schedule is already stored; permission only gates the notice */ }
+    ) { _ -> /* schedule already stored; permission only gates notice */ }
     val scheduledIds = rememberScheduledIds(records, scheduleVersion)
 
     Column(Modifier.padding(top = 8.dp)) {
@@ -143,6 +143,7 @@ internal fun HistoryList(
                     HistoryRow(
                         record = record,
                         onClick = { onOpenRecord(record) },
+                        onReaudit = { onReauditRecord(record) },
                         onShare = { onShareRecord(record) },
                         shareEnabled = hasReport(record),
                         scheduled = scheduledIds[record.id] == true,
@@ -153,7 +154,7 @@ internal fun HistoryList(
                             } else if (notificationsDenied(context)) {
                                 scheduleTarget = record
                             } else {
-                                ReauditScheduler.schedule(context, record)
+                                ReauditScheduler.schedule(context, record, reauditDelayHours)
                             }
                             scheduleVersion++
                         },
@@ -164,7 +165,7 @@ internal fun HistoryList(
         ScheduleTargetDialog(
             target = scheduleTarget,
             onSchedule = { target ->
-                ReauditScheduler.schedule(context, target)
+                ReauditScheduler.schedule(context, target, reauditDelayHours)
                 if (notificationsDenied(context)) {
                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
@@ -197,22 +198,15 @@ private fun SwipeToDeleteItem(
         modifier = modifier,
         backgroundContent = {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Text(
-                    "Delete",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelLarge,
-                )
+                Text("Delete", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
             }
         },
         content = { content() },
     )
 }
-
 
 @Composable
 private fun RowActions(
@@ -220,6 +214,7 @@ private fun RowActions(
     shareEnabled: Boolean,
     scheduled: Boolean,
     delta: Int?,
+    onReaudit: () -> Unit,
     onShare: () -> Unit,
     onScheduleClick: () -> Unit,
 ) {
@@ -229,7 +224,7 @@ private fun RowActions(
                 if (d > 0) "+$d" else "$d",
                 style = MaterialTheme.typography.labelSmall,
                 color = when {
-                    d > 0 -> MaterialTheme.colorScheme.primary
+                    d > 0 -> SemanticColors.Ok
                     d < 0 -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -237,19 +232,18 @@ private fun RowActions(
             Spacer(Modifier.width(4.dp))
         }
         ScoreChip(record.feelScore)
+        IconButton(onClick = onReaudit, modifier = Modifier.size(48.dp)) {
+            Icon(
+                Icons.Default.Refresh,
+                contentDescription = "Re-audit",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         IconButton(onClick = onScheduleClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Default.DateRange,
-                contentDescription = if (scheduled) {
-                    "Re-audit scheduled — tap to cancel"
-                } else {
-                    "Schedule re-audit"
-                },
-                tint = if (scheduled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                contentDescription = if (scheduled) "Re-audit scheduled — tap to cancel" else "Schedule re-audit",
+                tint = if (scheduled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (shareEnabled) {
@@ -287,49 +281,52 @@ private fun ScheduleTargetDialog(
 private fun HistoryRow(
     record: AuditRecord,
     onClick: () -> Unit,
+    onReaudit: () -> Unit,
     onShare: () -> Unit,
     shareEnabled: Boolean,
     scheduled: Boolean,
     delta: Int?,
     onScheduleClick: () -> Unit,
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    UrlValidator.hostOf(record.url),
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    buildSubtitle(record),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    val stackVertically = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        if (stackVertically) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                HistoryTextBlock(record)
+                RowActions(record, shareEnabled, scheduled, delta, onReaudit, onShare, onScheduleClick)
             }
-            Spacer(Modifier.width(8.dp))
-            RowActions(
-                record = record,
-                shareEnabled = shareEnabled,
-                scheduled = scheduled,
-                delta = delta,
-                onShare = onShare,
-                onScheduleClick = onScheduleClick,
-            )
+        } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) { HistoryTextBlock(record) }
+                Spacer(Modifier.width(6.dp))
+                RowActions(record, shareEnabled, scheduled, delta, onReaudit, onShare, onScheduleClick)
+            }
         }
     }
 }
 
-/** True when this audit has a packaged report.zip on disk. */
+@Composable
+private fun HistoryTextBlock(record: AuditRecord) {
+    Column {
+        Text(
+            UrlValidator.hostOf(record.url),
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            buildSubtitle(record),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun hasReport(record: AuditRecord): Boolean {
     val context = LocalContext.current
@@ -340,27 +337,31 @@ private fun hasReport(record: AuditRecord): Boolean {
 
 @Composable
 private fun ScoreChip(score: Int?) {
-    Surface(
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = MaterialTheme.shapes.small,
-    ) {
+    val bg = when {
+        score == null -> MaterialTheme.colorScheme.surfaceVariant
+        score >= GOOD_SCORE -> SemanticColors.Ok
+        score >= MID_SCORE -> MaterialTheme.colorScheme.primary
+        else -> SemanticColors.Error
+    }
+    val fg = when {
+        score == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        score >= GOOD_SCORE -> SemanticColors.OnOk
+        else -> MaterialTheme.colorScheme.onPrimary
+    }
+    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.small) {
         Text(
             text = score?.toString() ?: "—",
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp).semantics {
-                        contentDescription = if (score == null) {
-                            "No score yet"
-                        } else {
-                            "Feel score $score"
-                        }
-                    },
+            modifier = Modifier
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .semantics {
+                    contentDescription = if (score == null) "No score yet" else "Feel score $score"
+                },
         )
     }
 }
 
-private val subtitleFormat: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("d MMM, HH:mm")
+private val subtitleFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm")
 
 private fun buildSubtitle(record: AuditRecord): String {
     val stamp = Instant.ofEpochMilli(record.createdAtEpochMs)
@@ -373,4 +374,3 @@ private fun buildSubtitle(record: AuditRecord): String {
     }
     return "$stamp · $findings"
 }
-

@@ -5,16 +5,22 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.pabi277.pagepulse.data.SettingsStore
 import com.pabi277.pagepulse.ui.AppRoot
 import com.pabi277.pagepulse.ui.home.SharedSeed
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import com.pabi277.pagepulse.ui.theme.isDarkFor
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * One activity. Handles the launcher intent and the share-target intent
- * (ACTION_SEND → prefill URL on Home), then hands off to AppRoot.
+ * (ACTION_SEND → prefill URL on Home), wires persisted theme preferences,
+ * then hands off to AppRoot.
  */
 class MainActivity : ComponentActivity() {
 
@@ -26,11 +32,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         seedFrom(intent)?.let { sharedSeed.value = it }
         setContent {
-            // collectAsState: a share arriving via onNewIntent must
-            // recompose the tree (plain .value would read once, stale).
             val seed by sharedSeed.collectAsState()
-            PagePulseTheme {
-                AppRoot(sharedSeed = seed)
+            val store = remember { SettingsStore(applicationContext) }
+            var settings by remember { mutableStateOf(store.load()) }
+            PagePulseTheme(darkTheme = isDarkFor(settings.themeMode)) {
+                AppRoot(
+                    sharedSeed = seed,
+                    settings = settings,
+                    onSettingsChange = { next ->
+                        settings = next
+                        store.save(next)
+                    },
+                )
             }
         }
     }

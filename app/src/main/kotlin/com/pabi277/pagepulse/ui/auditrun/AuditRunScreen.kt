@@ -1,12 +1,16 @@
 package com.pabi277.pagepulse.ui.auditrun
 
+import android.webkit.WebView
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import com.pabi277.pagepulse.ui.theme.Motion
-import android.webkit.WebView
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,41 +18,60 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pabi277.pagepulse.audit.AuditRunState
 import com.pabi277.pagepulse.audit.Phase
-import com.pabi277.pagepulse.audit.TranscriptEntry
+import com.pabi277.pagepulse.audit.SheetTab
 import com.pabi277.pagepulse.audit.WebViewFactory
 import com.pabi277.pagepulse.audit.Width
+import com.pabi277.pagepulse.data.UrlValidator
+import com.pabi277.pagepulse.ui.theme.Motion
+import kotlinx.coroutines.launch
 
-private const val MS_PER_SECOND = 1000L
-private const val TRANSCRIPT_TAIL = 40
+private const val PEEK_HEIGHT_DONE_DP = 144
+private const val PEEK_HEIGHT_DEFAULT_DP = 92
 
 /**
- * Audit run screen: progress checklist + live transcript + the WebView
- * (scripted) or an interactive WebView with Finish (manual watch mode).
+ * Full-screen live website inspector with ONE persistent hoisted WebView
+ * (fixes the Manual watch white-screen bug) and a draggable bottom-up sheet
+ * floating over the page. The `>_` Terminal stays tucked behind its button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,182 +83,336 @@ fun AuditRunScreen(
     onWebViewReady: (WebView) -> Unit,
     onOpenReport: () -> Unit = {},
     onShareReport: () -> Unit = {},
+    onSwitchWidth: (Int) -> Unit = {},
+    onToggleDesktop: (Boolean) -> Unit = {},
+    onToggleLandscape: (Boolean) -> Unit = {},
+    onToggleFit: (Boolean) -> Unit = {},
+    onRunCommand: (String) -> Unit = {},
+    onRunBatch: (String) -> Unit = {},
+    onClearTerminal: () -> Unit = {},
+    onClearConsole: () -> Unit = {},
+    onCopyText: (String) -> Unit = {},
+    onFlagIssue: (String) -> Unit = {},
+    onToggleHighlights: () -> Unit = {},
+    onGoBackInPage: () -> Boolean = { false },
+    openConsoleSignal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
+    var activeTab by remember { mutableStateOf(SheetTab.STEPS) }
+    var showWidthPicker by remember { mutableStateOf(false) }
+    val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded)
+    val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(openConsoleSignal) {
+        if (openConsoleSignal > 0) {
+            activeTab = SheetTab.CONSOLE
+            sheetState.expand()
+        }
+    }
+
+    // Proper Back hierarchy: collapse sheet -> WebView back -> exit screen.
+    BackHandler {
+        when {
+            sheetState.currentValue == SheetValue.Expanded -> scope.launch { sheetState.partialExpand() }
+            showWidthPicker -> showWidthPicker = false
+            state.phase == Phase.MANUAL && state.canGoBackInPage && onGoBackInPage() -> Unit
+            else -> onBack()
+        }
+    }
+
+    BottomSheetScaffold(
         modifier = modifier.fillMaxSize(),
+        scaffoldState = scaffoldState,
+        sheetPeekHeight = if (state.phase == Phase.DONE && state.reportReady) {
+            PEEK_HEIGHT_DONE_DP.dp
+        } else {
+            PEEK_HEIGHT_DEFAULT_DP.dp
+        },
+        sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         topBar = {
-            TopAppBar(
-                title = { Text(if (state.phase == Phase.MANUAL) "Manual watch" else "Audit") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
+            InspectorTopBar(
+                state = state,
+                onBack = onBack,
+                onCancel = onCancel,
+                onWidthClick = { showWidthPicker = !showWidthPicker },
+                onToggleLandscape = { onToggleLandscape(!state.landscape) },
+            )
+        },
+        sheetContent = {
+            PeekSummaryBar(
+                state = state,
+                onOpenTerminal = {
+                    activeTab = SheetTab.TERMINAL
+                    scope.launch { sheetState.expand() }
                 },
-                actions = {
-                    if (state.phase != Phase.DONE && state.phase != Phase.ERROR) {
-                        TextButton(onClick = onCancel) { Text("Cancel") }
-                    }
-                },
+                onOpenReport = onOpenReport,
+                onShareReport = onShareReport,
+                onFinishManual = onFinishManual,
+            )
+            InspectorSheetBody(
+                state = state,
+                activeTab = activeTab,
+                onTabSelected = { activeTab = it },
+                onRunCommand = onRunCommand,
+                onRunBatch = onRunBatch,
+                onClearTerminal = onClearTerminal,
+                onClearConsole = onClearConsole,
+                onCopyText = onCopyText,
+                onFlagIssue = onFlagIssue,
+                onToggleHighlights = onToggleHighlights,
+                onFinishManual = onFinishManual,
             )
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (state.phase == Phase.MANUAL) {
-                ManualBody(onFinishManual, onWebViewReady)
-            } else {
-                ScriptedBody(state, onWebViewReady, onOpenReport, onShareReport)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScriptedBody(
-    state: AuditRunState,
-    onWebViewReady: (WebView) -> Unit,
-    onOpenReport: () -> Unit,
-    onShareReport: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        PhaseHeader(state)
-        AnimatedVisibility(
-            visible = state.phase == Phase.DONE && state.reportReady,
-            enter = fadeIn(animationSpec = tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-            exit = fadeOut(animationSpec = tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
+            AnimatedVisibility(
+                visible = showWidthPicker,
+                enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+                exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+                modifier = Modifier.align(Alignment.TopCenter),
             ) {
-                OutlinedButton(onClick = onOpenReport) { Text("Open report") }
-                Button(onClick = onShareReport) { Text("Share report") }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        TranscriptList(state.transcript)
-        HorizontalDivider()
-        AndroidView(
-            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
-            modifier = Modifier
-                .width(state.widthDp.dp)
-                .height(state.heightDp.dp),
-        )
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun ManualBody(
-    onFinishManual: () -> Unit,
-    onWebViewReady: (WebView) -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Explore freely — taps and scrolls are recorded. " +
-                    "No forms are touched.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
-            )
-            Button(onClick = onFinishManual) { Text("Finish") }
-        }
-        Spacer(Modifier.height(4.dp))
-    }
-}
-
-@Composable
-private fun PhaseHeader(state: AuditRunState) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(state.url, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        Spacer(Modifier.height(6.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(phaseLabel(state), style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Width.entries.forEach { w ->
-                WidthChip(
-                    label = w.label,
-                    active = state.widthDp == w.dp &&
-                        (state.phase == Phase.CAPTURING || state.phase == Phase.LOADING),
-                    done = state.phase == Phase.DONE,
+                ViewportControlStrip(
+                    state = state,
+                    onSelectWidth = { dp ->
+                        onSwitchWidth(dp)
+                        showWidthPicker = false
+                    },
+                    onToggleDesktop = { onToggleDesktop(!state.desktopMode) },
+                    onToggleFit = { onToggleFit(!state.fitToWidth) },
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WidthChip(label: String, active: Boolean, done: Boolean) {
-    val bg = when {
-        done -> MaterialTheme.colorScheme.primary
-        active -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+private fun InspectorTopBar(
+    state: AuditRunState,
+    onBack: () -> Unit,
+    onCancel: () -> Unit,
+    onWidthClick: () -> Unit,
+    onToggleLandscape: () -> Unit,
+) {
+    val host = UrlValidator.hostOf(state.url).ifBlank { "Inspector" }
+    TopAppBar(
+        title = {
+            Column {
+                Text(
+                    if (state.phase == Phase.MANUAL) "Manual watch" else host,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.desktopMode) {
+                    Text(
+                        "Desktop · ${state.widthDp}dp",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+        },
+        actions = {
+            Surface(
+                color = if (state.desktopMode) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .clickable(onClick = onWidthClick),
+            ) {
+                Text(
+                    "${state.widthDp}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
+            TextButton(onClick = onToggleLandscape) {
+                Text(if (state.landscape) "Port" else "Land", style = MaterialTheme.typography.labelSmall)
+            }
+            if (state.phase != Phase.DONE && state.phase != Phase.ERROR) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ViewportControlStrip(
+    state: AuditRunState,
+    onSelectWidth: (Int) -> Unit,
+    onToggleDesktop: () -> Unit,
+    onToggleFit: () -> Unit,
+) {
+    Surface(
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+        shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Width.entries.forEach { w ->
+                    FilterChip(
+                        selected = state.widthDp == w.dp,
+                        onClick = { onSelectWidth(w.dp) },
+                        label = { Text(if (w.isDesktop) "${w.label} PC" else w.label) },
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.desktopMode,
+                    onClick = onToggleDesktop,
+                    label = { Text("Desktop UA") },
+                )
+                FilterChip(
+                    selected = state.fitToWidth,
+                    onClick = onToggleFit,
+                    label = { Text(if (state.fitToWidth) "Fit screen" else "1:1 pan") },
+                )
+            }
+        }
     }
-    val fg = when {
-        done -> MaterialTheme.colorScheme.onPrimary
-        active -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(color = bg, contentColor = fg, shape = MaterialTheme.shapes.small) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+}
+
+/**
+ * ONE persistent WebView across ALL phases (LOADING / MANUAL / WALKING /
+ * CAPTURING / DONE). Desktop widths scale visually down to fit the phone
+ * while keeping true CSS layout width so media queries fire accurately.
+ */
+@Composable
+private fun PersistentWebViewStage(
+    state: AuditRunState,
+    onWebViewReady: (WebView) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val availW = maxWidth
+        val availH = maxHeight
+        val isDesktopWider = state.widthDp > availW.value
+        val scale = if (isDesktopWider && state.fitToWidth) (availW.value / state.widthDp) else 1f
+        val targetW = if (isDesktopWider) state.widthDp.dp else availW
+        val targetH = if (isDesktopWider && state.fitToWidth) (availH.value / scale).dp else availH
+
+        val modifier = if (isDesktopWider && !state.fitToWidth) {
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState())
+                .requiredSize(targetW, targetH)
+        } else {
+            Modifier
+                .requiredSize(targetW, targetH)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+        }
+
+        AndroidView(
+            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
+            modifier = modifier,
         )
     }
 }
 
 @Composable
-private fun TranscriptList(entries: List<TranscriptEntry>) {
-    if (entries.isEmpty()) return
+private fun PeekSummaryBar(
+    state: AuditRunState,
+    onOpenTerminal: () -> Unit,
+    onOpenReport: () -> Unit,
+    onShareReport: () -> Unit,
+    onFinishManual: () -> Unit,
+) {
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 8.dp),
     ) {
-        entries.takeLast(TRANSCRIPT_TAIL).forEach { e ->
-            Text(
-                buildString {
-                    append("+").append(e.elapsedMs / MS_PER_SECOND).append("s ")
-                    append(e.action)
-                    e.target?.let { append(" · ").append(it) }
-                    e.note?.let { append(" — ").append(it) }
-                    if (!e.ok) append(" !")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = if (e.ok) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    phaseLabel(state),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    peekMetaLine(state),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (state.phase == Phase.MANUAL) {
+                Button(onClick = onFinishManual) { Text("Finish") }
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.clickable(onClick = onOpenTerminal),
+            ) {
+                Text(
+                    ">_",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(8.dp))
+        AnimatedVisibility(
+            visible = state.phase == Phase.DONE && state.reportReady,
+            enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+            exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+        ) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = onOpenReport, modifier = Modifier.weight(1f)) { Text("Open report") }
+                Button(onClick = onShareReport, modifier = Modifier.weight(1f)) { Text("Share report") }
+            }
+        }
+        if (state.phase != Phase.DONE || !state.reportReady) {
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+private fun peekMetaLine(state: AuditRunState): String {
+    val errCount = state.console.count { it.level.name == "ERROR" }
+    val consoleBit = if (errCount > 0) " · $errCount err" else ""
+    return when (state.phase) {
+        Phase.MANUAL -> "${state.manualTapCount} tap(s) recorded · swipe up for tools"
+        else -> "${state.findings.size} findings$consoleBit · swipe up for sheet"
     }
 }
 
@@ -248,5 +425,3 @@ private fun phaseLabel(state: AuditRunState): String = when (state.phase) {
     Phase.ERROR -> "Failed: ${state.error ?: "unknown error"}"
     Phase.CANCELLED -> "Cancelled"
 }
-
-
