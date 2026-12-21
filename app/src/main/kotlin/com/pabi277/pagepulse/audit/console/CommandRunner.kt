@@ -98,31 +98,49 @@ object CommandRunner {
         appendLine("  info · audit · diff · export · console · clear")
     }.trimEnd()
 
-    private fun dispatch(verb: String, arg: String): ParsedCommand = when (verb) {
-        "help", "?" -> ParsedCommand.Help
-        "clear", "cls" -> ParsedCommand.Clear
-        "info", "status" -> ParsedCommand.Info
-        "reload", "refresh" -> ParsedCommand.Reload
-        "back" -> ParsedCommand.Back
-        "forward" -> ParsedCommand.Forward
-        "audit" -> ParsedCommand.Audit
-        "diff" -> ParsedCommand.Diff
-        "export", "copy" -> ParsedCommand.Export
-        "console", "logs" -> ParsedCommand.OpenConsole
-        "open" -> parseOpen(arg)
-        "resize", "w", "width" -> parseResize(arg)
-        "desktop" -> parseToggle("desktop", arg) { ParsedCommand.Desktop(it) }
-        "landscape" -> parseToggle("landscape", arg) { ParsedCommand.Landscape(it) }
-        "fit" -> parseToggle("fit", arg) { ParsedCommand.Fit(it) }
-        "scroll" -> parseScroll(arg)
-        "zoom" -> parseZoom(arg)
-        "check" -> parseCheck(arg)
-        "highlight", "hl" -> parseHighlight(arg)
-        "tap" -> parseTap(arg)
-        "shot", "capture" -> parseShot(arg)
-        "flag", "note" -> parseFlag(arg)
-        else -> ParsedCommand.Invalid("Unknown command \"$verb\". Try: help")
-    }
+    private val simpleCommands: Map<String, ParsedCommand> = mapOf(
+        "help" to ParsedCommand.Help,
+        "?" to ParsedCommand.Help,
+        "clear" to ParsedCommand.Clear,
+        "cls" to ParsedCommand.Clear,
+        "info" to ParsedCommand.Info,
+        "status" to ParsedCommand.Info,
+        "reload" to ParsedCommand.Reload,
+        "refresh" to ParsedCommand.Reload,
+        "back" to ParsedCommand.Back,
+        "forward" to ParsedCommand.Forward,
+        "audit" to ParsedCommand.Audit,
+        "diff" to ParsedCommand.Diff,
+        "export" to ParsedCommand.Export,
+        "copy" to ParsedCommand.Export,
+        "console" to ParsedCommand.OpenConsole,
+        "logs" to ParsedCommand.OpenConsole,
+    )
+
+    private val argParsers: Map<String, (String) -> ParsedCommand> = mapOf(
+        "open" to ::parseOpen,
+        "resize" to ::parseResize,
+        "w" to ::parseResize,
+        "width" to ::parseResize,
+        "desktop" to { parseToggle("desktop", it) { on -> ParsedCommand.Desktop(on) } },
+        "landscape" to { parseToggle("landscape", it) { on -> ParsedCommand.Landscape(on) } },
+        "fit" to { parseToggle("fit", it) { on -> ParsedCommand.Fit(on) } },
+        "scroll" to ::parseScroll,
+        "zoom" to ::parseZoom,
+        "check" to ::parseCheck,
+        "highlight" to ::parseHighlight,
+        "hl" to ::parseHighlight,
+        "tap" to ::parseTap,
+        "shot" to ::parseShot,
+        "capture" to ::parseShot,
+        "flag" to ::parseFlag,
+        "note" to ::parseFlag,
+    )
+
+    private fun dispatch(verb: String, arg: String): ParsedCommand =
+        simpleCommands[verb]
+            ?: argParsers[verb]?.invoke(arg)
+            ?: ParsedCommand.Invalid("Unknown command \"$verb\". Try: help")
 
     private fun parseOpen(arg: String): ParsedCommand =
         if (arg.isBlank()) ParsedCommand.Invalid("Usage: open <url>") else ParsedCommand.Open(arg)

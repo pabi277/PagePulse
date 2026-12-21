@@ -73,6 +73,7 @@ private const val PEEK_HEIGHT_DEFAULT_DP = 92
  * floating over the page. The `>_` Terminal stays tucked behind its button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("LongMethod") // BottomSheetScaffold wires hoisted WebView + sheet + topBar callbacks
 @Composable
 fun AuditRunScreen(
     state: AuditRunState,

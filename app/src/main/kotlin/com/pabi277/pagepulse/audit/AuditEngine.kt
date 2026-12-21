@@ -48,7 +48,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * SAFETY: never types into inputs, never submits forms, never logs in —
  * taps only PageWalker's safe chrome candidates.
  */
-@Suppress("TooManyFunctions") // Focused orchestrator across load/walk/manual/checks/terminal
+@Suppress("TooManyFunctions", "LargeClass") // Single cohesive orchestrator over persistent WebView
 class AuditEngine(
     private val scope: CoroutineScope,
     private val storageRoot: File,

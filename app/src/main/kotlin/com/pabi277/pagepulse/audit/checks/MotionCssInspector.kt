@@ -69,7 +69,9 @@ object MotionCssInspector {
     }
 
     /** Convert 3D/CSS/FPS metrics into stable-id findings (motion dim). */
-    fun toFindings(r: MotionReport): List<Finding> = buildList {
+    fun toFindings(r: MotionReport): List<Finding> = cssFindings(r) + motionFindings(r)
+
+    private fun cssFindings(r: MotionReport): List<Finding> = buildList {
         if (r.layoutThrashProps >= LAYOUT_THRASH_WARN) {
             add(
                 Finding(
@@ -78,16 +80,6 @@ object MotionCssInspector {
                     severity = Severity.WARN,
                     message = "${r.layoutThrashProps} rule(s) animate layout properties " +
                         "(top/left/width/height/margin/padding/filter/box-shadow)",
-                ),
-            )
-        }
-        if (r.oversizedCanvases >= OVERSIZED_CANVAS_WARN) {
-            add(
-                Finding(
-                    id = "motion-webgl-oversized",
-                    dim = Score.DIM_MOTION,
-                    severity = Severity.WARN,
-                    message = "${r.oversizedCanvases} oversized canvas/WebGL surface(s) may stress phone GPUs",
                 ),
             )
         }
@@ -108,6 +100,19 @@ object MotionCssInspector {
                     dim = Score.DIM_MOTION,
                     severity = Severity.INFO,
                     message = "${r.willChangeCount} elements set will-change — excess layers raise memory use",
+                ),
+            )
+        }
+    }
+
+    private fun motionFindings(r: MotionReport): List<Finding> = buildList {
+        if (r.oversizedCanvases >= OVERSIZED_CANVAS_WARN) {
+            add(
+                Finding(
+                    id = "motion-webgl-oversized",
+                    dim = Score.DIM_MOTION,
+                    severity = Severity.WARN,
+                    message = "${r.oversizedCanvases} oversized canvas/WebGL surface(s) may stress phone GPUs",
                 ),
             )
         }
