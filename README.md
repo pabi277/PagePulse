@@ -1,77 +1,99 @@
 # PagePulse
 
-Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-12-20
+An **on-device, local-only website QA and UI auditor for Android**: paste a URL
+(or share it from your browser), and PagePulse loads it in an on-device
+WebView, audits layout/motion/accessibility/SEO/performance/3D across mobile,
+tablet, and desktop viewports, captures real `PixelCopy` screenshots, and
+exports a self-contained **`report.zip`** you can open on your phone or hand
+to any AI coding agent.
 
-An on-device website checker for your phone: paste a URL, PagePulse loads it in
-a WebView, walks it like a user, screenshots it at four widths (360/390/430/1280),
-runs an injected audit, and produces a shareable `report.html` — plus
-`findings.json`, a score-card PNG, and a ZIP bundle — that you send into an AI
-chat for review. No server, no account, no analytics; works offline after
-install (page loads themselves need the network, of course).
+**No server. No account. No analytics. No ads.**
 
-## What it does
+---
 
-*Verified in the current build:*
+## Quick download (latest debug APK)
 
-- Boots to a single hello screen (phase 0 bootstrap; CI-built APK).
+- **Direct `.apk` download:** [PagePulse-debug.apk](https://github.com/pabi277/PagePulse/releases/download/latest-debug/PagePulse-debug.apk)
+  (rolling prerelease [`latest-debug`](https://github.com/pabi277/PagePulse/releases/tag/latest-debug) — no ZIP extraction required)
+- **App ID:** `com.pabi277.pagepulse` · **Version:** `0.1.0` (`minSdk 24`, `compileSdk 37`)
 
-*Planned per `docs/ROADMAP.md` (not yet in the build):*
+---
 
-- First screen: URL field + Audit button + local history of past audits
-- 4-width capture, agent-style walkthrough (scripted walker + watch mode),
-  HTTP/SSL record, 200% large-text pass
-- Five check groups (layout, motion inventory/v1.8 gate, contract violations,
-  a11y, hygiene) aggregated into a six-dimension **Feel Score**
-- `report.html` + `findings.json` + score-card PNG + ZIP export + Fix-Diff
-  (before/after) + "Copy summary for AI" + Android share intent
-- Scheduled re-audit with a "score improved" notification
+## What PagePulse can do
 
-## Screenshots
+- **Auto & Manual audit modes**
+  - **Auto (Scripted walker):** loads the page, waits for webfonts/SPA loading placeholders to settle, scrolls, safely taps one menu, runs the 200% text-zoom pass, and captures screenshots at each configured width (default `360, 390, 430, 480, 1280` dp).
+  - **Manual watch:** browse freely inside the WebView while PagePulse records screens and observations; never submits forms or logs in. Tap **Finish** to run checks and build the unified report.
+- **Multi-page crawling** (`Single`, `Smart 8`, `Deep 20`, `Custom` up to 25 pages) with `robots.txt` / sitemap discovery, template deduplication, broken-link checks, and a weighted Site Feel Score.
+- **Six-dimension Feel Score (0–100) + Motion Gate:** scores `spacing`, `colour`, `typography`, `consistency`, `state`, and `motion` (`ERROR −2`, `WARN −1`, `INFO −0.5`). Unresolved `motion` findings cap the total score (`ERROR` → ≤ `70`, `WARN` → ≤ `85`).
+- **Deep read-only checks:** horizontal overflow, `<48dp` tap targets, clipped text, `transition: all`, missing `prefers-reduced-motion`, 3D CSS / WebGL canvases, layout-thrashing animations, FPS drops, WCAG AA contrast sampling, missing `alt`/`lang`/form labels/H1/landmarks, heading skips, sticky header height, SEO meta description, Core Web Vitals proxies (TTFB, DCL, Load, LCP, CLS, long tasks, DOM size), broken/oversized images, HTTP/SSL redirects & errors, and console errors.
+- **Real `PixelCopy` screenshots:** viewport captures, 4-scroll stitched full-page captures, annotated issue-box captures, multi-width sweeps, element shots (`shot el <selector>`), and `score-card.png`.
+- **Safe, offline `>_` Terminal DSL:** deterministic, allowlisted commands (zero LLM, zero raw JS eval) with `&&` / `;` chaining, multi-line paste (up to 50 steps), autocomplete, Levenshtein typo hints, assertions (`assert`), and 5 built-in QA macros.
+- **Unified reports & Fix-Diff loop:** exports `report.zip` containing `report.html` (with deduplicated inline base64 screenshots and **Copy summary for AI**), `findings.json`, `meta.json`, `score-card.png`, and PNG screenshots. Re-auditing the same URL computes **Fix-Diff** (previous score, `+new / −fixed / unchanged`).
+- **Scheduled re-audits:** optional WorkManager background re-audit (`12h`, `24h`, or `168h`; default `24h`) that notifies you when the Feel Score changes.
+- **Share & Downloads export:** **Share report** via `FileProvider` (`content://`) or **Save ZIP to Downloads** via `MediaStore.Downloads` (no storage permission required on Android 10+).
+- **URL prefill:** **Share → PagePulse** from any browser (`ACTION_SEND text/plain`) prefills the URL on Home.
 
-Add current screenshots from the released app. Do not show features or claims
-that are not present in the current build.
+---
 
-## Privacy and ads
+## Documentation map
 
-- Privacy policy: [to be added at the release phase — truthful to the shipped build]
-- Data Safety: see the Google Play listing when published; it reflects this
-  exact build and all included SDKs.
-- Ads: **No ads** (owner decision 2026-12-20).
-- Ad-free purchase: **Not offered** (no monetization in v1).
-- Accounts and backend: **None.** Audits and reports stay on the device;
-  the only network use is loading the page you asked to audit.
+| Doc | Who it's for | What's inside |
+|---|---|---|
+| [`docs/HOWTO.md`](docs/HOWTO.md) | Humans & phone users | Install, Auto vs Manual audit, Settings, full `>_` Terminal DSL + macros, Fix-Diff, scheduled re-audit, Termux `~/storage/downloads/` workflow, and device QA checklist |
+| [`docs/REPORT-SCHEMA.md`](docs/REPORT-SCHEMA.md) | Developers, scripts & AI agents | Exact `report.zip` layout, `meta.json` / `findings.json` schemas, Feel Score & Motion Gate math, screenshot naming, and every stable finding ID |
+| [`skills/pagepulse/SKILL.md`](skills/pagepulse/SKILL.md) | AI coding agents | Drop-in agent skill to read `report.zip`, triage real site bugs vs WebView/SPA artifacts, write paste-ready `>_` terminal scripts, and verify fixes |
+| [`docs/PRIVACY.md`](docs/PRIVACY.md) | Users & Play review | Privacy policy (local-only, no backend, no analytics) |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Contributors | Architectural & third-party license decisions |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Contributors | Phase history and planned improvements |
 
-## Build and test
+---
+
+## Using PagePulse with an AI agent (no server required)
+
+PagePulse intentionally has **no HTTP API, no API keys, and no background server**:
+
+1. Install [`PagePulse-debug.apk`](https://github.com/pabi277/PagePulse/releases/download/latest-debug/PagePulse-debug.apk) on your Android phone.
+2. Give your AI agent (desktop, IDE, or Termux) [`skills/pagepulse/SKILL.md`](skills/pagepulse/SKILL.md).
+3. Run an audit and tap **Save ZIP to Downloads** (writes `PagePulse-<host>-<suffix>.zip` to `Downloads/`).
+   - In **Termux**, run `termux-setup-storage` once — your agent can read the newest ZIP straight from `~/storage/downloads/`.
+4. Ask your agent to inspect the ZIP, fix the site, and optionally give you a paste-ready `>_` terminal block (up to 50 lines) to re-verify on-device.
+
+*(A future opt-in auto-audit intent + auto-save to `Downloads/` for hands-free `am start` / `adb` triggers may be added later; it is not in the current build.)*
+
+---
+
+## Permissions & privacy
+
+From `app/src/main/AndroidManifest.xml`:
+
+- **`INTERNET`** — solely to load the page URL you choose to audit.
+- **`POST_NOTIFICATIONS`** — optional, only for scheduled re-audit notifications (denying it never blocks the app).
+- **`android:allowBackup="false"`** — audit history stays inside app-private storage (`filesDir/audits/`) and is excluded from cloud and `adb` backups.
+- **`FileProvider`** (`com.pabi277.pagepulse.fileprovider`, `exported="false"`) — shares reports via temporary `content://` grants only.
+- **No accounts, no backend, no analytics, no ads, no in-app billing.**
+
+---
+
+## Build, test, and CI
 
 Requirements: JDK 17, Android SDK, and the checked-in Gradle wrapper.
 
 ```sh
 ./gradlew lintDebug detekt testDebugUnitTest assembleDebug
+./scripts/security-scan.sh
 ```
 
-Release artifacts are built by GitHub Actions. Signing credentials are stored
-in protected Actions secrets, not in this repository. See
-`.github/workflows/ci-build.yml` for the actual workflow.
+CI (`.github/workflows/ci-build.yml`) runs lint, detekt, unit tests (including
+Roborazzi visual-pass screenshots in `docs/visual-pass/latest/`), security
+scan, and debug APK build, enforces a `<= 16 MiB` APK budget, uploads the
+`app-progress-apk` artifact, and publishes `PagePulse-debug.apk` to the rolling
+`latest-debug` GitHub prerelease. Release builds require protected GitHub
+Actions signing secrets — never commit keystores, credentials, or API keys.
 
-## Permissions and data
+---
 
-The bootstrap build requests **zero permissions**. Later phases add only
-permissions with user-visible justification (share target, notifications for
-scheduled re-audit). Page content and audit results are stored in app-private
-storage and never uploaded anywhere.
+## License
 
-## License and credits
-
-- **App license:** MIT (see `LICENSE`).
-- **Third-party code and assets:** see `docs/DECISIONS.md` § Third-party
-  licences (generated credits screen comes with the release phase).
-
-## Store listing
-
-- Google Play: not published (record in AppFlow's `APP_LIST.md` only when confirmed)
-- Support contact: [owner to add]
-- Target API: compileSdk 37 / modern targetSdk — re-check the live Play
-  target-API policy before every release (`rule.md` policy checkpoint)
-
-Never add signing keys, service-account JSON, account IDs, private tester
-data, or real AdMob IDs to this repository.
+- **App license:** MIT (see [`LICENSE`](LICENSE)).
+- **Third-party code and assets:** see [`docs/DECISIONS.md`](docs/DECISIONS.md).
