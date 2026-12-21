@@ -3,11 +3,49 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PagePulse — know how your site feels, from your phone</title>
-  <meta name="description" content="PagePulse is an offline Android website checker. Paste a URL, it walks the page at four widths, and gives you a Feel Score, a self-contained report, and a summary you can paste to your AI." />
-  <meta property="og:title" content="PagePulse — know how your site feels, from your phone" />
-  <meta property="og:description" content="Offline Android website checker: Feel Score, motion inventory, Fix-Diff, share-to-AI summary. No server, no account." />
+  <title>PagePulse — free offline website audit app for Android</title>
+  <meta name="description" content="Free offline Android website auditor: paste a URL, get a 0–100 Feel Score, accessibility, motion and layout checks at four widths, screenshots and a report you can paste to your AI. No account, open source." />
+  <link rel="canonical" href="https://pabi277.github.io/PagePulse/" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <meta property="og:title" content="PagePulse — free offline website audit app for Android" />
+  <meta property="og:description" content="Paste a URL, get a Feel Score, screenshots and a report you can paste to your AI. No server, no account, open source." />
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://pabi277.github.io/PagePulse/" />
+  <meta property="og:image" content="https://pabi277.github.io/PagePulse/og-card.png" />
+  <meta property="og:site_name" content="PagePulse" />
+  <meta property="og:locale" content="en_US" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="PagePulse — free offline website audit app for Android" />
+  <meta name="twitter:description" content="Paste a URL, get a Feel Score, screenshots and an AI-pasteable report. Offline, no account, open source." />
+  <meta name="twitter:image" content="https://pabi277.github.io/PagePulse/og-card.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "PagePulse",
+        "url": "https://pabi277.github.io/PagePulse/",
+        "description": "Free offline website audit app for Android: Feel Score, accessibility and motion checks, screenshots, and a report you can paste to your AI."
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "PagePulse",
+        "operatingSystem": "Android",
+        "applicationCategory": "DeveloperApplication",
+        "softwareVersion": "0.1.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://pabi277.github.io/PagePulse/",
+        "image": "https://pabi277.github.io/PagePulse/og-card.png",
+        "description": "Offline Android website auditor. Paste a URL, PagePulse walks the page at four widths and returns a 0-100 Feel Score, a self-contained HTML report, screenshots, findings.json, and a copyable summary for AI tools. No server, no account, no analytics.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": "Feel Score, accessibility checks, motion inventory, multi-width screenshots, Fix-Diff, share-to-AI report, scheduled re-audits",
+        "softwareHelp": "https://pabi277.github.io/PagePulse/answers.html",
+        "downloadUrl": "https://github.com/pabi277/PagePulse/releases/tag/latest-debug"
+      }
+    ]
+  }
+  </script>
   <link rel="stylesheet" href="site.css" />
 </head>
 <body>
@@ -16,6 +54,7 @@
       <div class="logo"><span class="dot"></span> PagePulse</div>
       <nav class="site">
         <a href="index.html">Home</a>
+        <a href="how-it-works.html">How it works</a>
         <a href="answers.html">AI answers</a>
         <a href="privacy.html">Privacy</a>
         <a href="https://github.com/pabi277/PagePulse">Source</a>
@@ -24,15 +63,15 @@
   </header>
 
   <main class="wrap">
-    <span class="badge">v0.1 · IN DEVELOPMENT · NOT YET PUBLISHED</span>
+    <span class="badge">v0.1 · IN DEVELOPMENT · PREVIEW APK ON GITHUB</span>
     <h1>Know how your site <em>feels</em> — from your phone.</h1>
     <p class="lead">
       PageSpeed tells you how fast. PagePulse tells you how it feels — and whether your fix worked.
       Paste a URL, let it walk the page at four widths, and get a Feel Score with every finding,
       a report you can keep, and a summary you can paste straight to your AI.
     </p>
-    <a class="btn" href="https://github.com/pabi277/PagePulse">Get it on GitHub (APK) — when released</a>
-    <a class="btn ghost" href="answers.html">Questions an AI would ask?</a>
+    <a class="btn" href="https://github.com/pabi277/PagePulse/releases/tag/latest-debug">Download the preview APK (GitHub)</a>
+    <a class="btn ghost" href="how-it-works.html">See how it works, step by step</a>
 
     <h2>The 30-second flow</h2>
     <div class="flow">
@@ -77,14 +116,14 @@
       ever loaded from the network; your audits, screenshots and reports stay on your phone until
       <em>you</em> share them. MIT licensed, open source.
     </div>
-    <p class="note">Illustrative score dial (not a product screenshot — real report shots land here after the report phase).</p>
+    <p class="note">Illustrative score dial (not a product screenshot — real report shots live in the <a href="how-it-works.html">step-by-step guide</a>).</p>
     <div class="dial" style="margin-top:6px"><b>78</b><span>Feel Score</span></div>
   </main>
 
   <footer class="site">
     <div class="wrap">
       PagePulse · MIT · <a href="https://github.com/pabi277/PagePulse">github.com/pabi277/PagePulse</a>
-      · <a href="answers.html">AI answers</a> · <a href="privacy.html">Privacy</a>
+      · <a href="how-it-works.html">How it works</a> · <a href="answers.html">AI answers</a> · <a href="privacy.html">Privacy</a>
       · Status: in development; features land phase by phase (see roadmap in the repo).
     </div>
   </footer>

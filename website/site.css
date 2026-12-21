@@ -48,7 +48,23 @@ p.lead { font-size: 18px; color: var(--ink-2); max-width: 640px; }
 .chip { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #eef2f6; color: var(--ink-2); }
 .privacy { background: color-mix(in srgb, var(--seed) 8%, white); border: 1px solid color-mix(in srgb, var(--seed) 25%, white); border-radius: 14px; padding: 16px; margin-top: 32px; font-size: 15px; }
 .qa { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
-.qa h3 { font-size: 17px; }
+.qa h2, .qa h3 { font-size: 17px; margin: 0; }
+/* Step-by-step guide (how-it-works.html) */
+.hero { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--line); display: block; margin-top: 20px; }
+.steps { display: grid; gap: 18px; margin-top: 18px; }
+.step-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 12px; }
+.step-head { display: flex; align-items: center; gap: 12px; }
+.step-head h3 { margin: 0; font-size: 18px; }
+.step-card p { margin: 0; font-size: 15px; color: var(--ink-2); }
+.step-card figure { margin: 0; }
+.step-card img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.step-card figcaption { font-size: 12px; color: var(--ink-2); margin-top: 6px; text-align: center; }
+.step-num { width: 38px; height: 38px; border-radius: 999px; display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff; background: var(--seed); flex: none; }
+.step-num.n2 { background: var(--info); }
+.step-num.n3 { background: #8b5cf6; }
+.step-num.n4 { background: var(--warn); }
+.step-num.n5 { background: var(--ok); }
+.step-num.n6 { background: var(--error); }
 .qa p { margin: 8px 0 0; font-size: 15px; }
 .qa ul { margin: 8px 0 0; padding-left: 20px; font-size: 15px; }
 .dial { --pct: 78; width: 120px; height: 120px; border-radius: 999px;
