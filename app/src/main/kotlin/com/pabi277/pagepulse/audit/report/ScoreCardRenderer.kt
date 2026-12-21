@@ -30,7 +30,6 @@ object ScoreCardRenderer {
     private const val BAR_HEIGHT = 26f
     private const val BAR_GAP = 58f
     private const val TOTAL_SIZE = 150f
-    private const val LABEL_SIZE = 34f
 
     /** Writes a 1080-wide PNG; returns the file for convenience. */
     @Suppress("MagicNumber") // pixel geometry of one fixed-size card

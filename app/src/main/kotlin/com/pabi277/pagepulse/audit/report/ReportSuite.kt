@@ -74,7 +74,7 @@ object ReportSuite {
      * Writes findings.json, report.html, score-card.png and report.zip
      * into the audit's folder. True when the whole set landed.
      */
-    fun assemble(storageRoot: File, shotsDir: File, input: ReportInput): Boolean =
+    fun assemble(shotsDir: File, input: ReportInput): Boolean =
         runCatching {
             File(shotsDir, "findings.json")
                 .writeText(findingsJson.encodeToString(input.findings))

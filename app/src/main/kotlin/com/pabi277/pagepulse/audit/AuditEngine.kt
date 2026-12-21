@@ -57,7 +57,6 @@ class AuditEngine(
         private const val TEXT_ZOOM_PERCENT = 200
         private const val TEXT_ZOOM_NORMAL = 100
         private const val MAX_CONSOLE_ERRORS = 20
-        private const val CONSOLE_EXAMPLE_LEN = 80
     }
 
     private var webView: WebView? = null
@@ -404,7 +403,7 @@ class AuditEngine(
             ),
             previous = ReportSuite.previousAudit(storageRoot, state.auditId, state.url),
         )
-        val artifactsOk = ReportSuite.assemble(storageRoot, shotsDir, input)
+        val artifactsOk = ReportSuite.assemble(shotsDir, input)
         state = state.copy(
             findings = findings,
             score = result.total,
