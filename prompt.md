@@ -62,14 +62,14 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
-- Phase 7 ✅ **polish, motion & budgets** — run 50745929930
-  (2026-12-21), `app-progress-apk` green; calm-but-alive motion
-  (`Motion.kt`: 200 ms crossfade, animateItem, 150 ms press), a11y sweep
-  (48 dp asserted, score chips described), dark + 200% font frames for
-  new surfaces, budget gates (`ReportBudgetTest` <5 s asserted,
-  `ColdStartBudgetTest` tripwire; A35 on-device numbers = phase 8).
-  Visual Pass self-review 50/60 (owner ratification pending). Phases 0–6
-  also ✅ (see `docs/phases/`).
+- Phase 8 🚧 **release prep — agent work complete** (2026-12-21):
+  security review (no Critical/High; allowBackup off), APK inspection
+  gate (13,127,271 B / v0.1.0 / 16 MiB budget), privacy + Data Safety +
+  Play checklist docs, signed-release path ready (secrets = owner),
+  `docs/HOWTO.md` one-pager + device-pass checklist. Owner items: device
+  pass, keystore secrets, policy URL, submit. Phases 0–7 ✅; 0-D still
+  pending owner ratification. **Next: the review chat** (full-repo
+  review; prompt printed in the handoff message).
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
@@ -89,9 +89,9 @@ weak chat and treat its output as final.
 
 1. Read `docs/ROADMAP.md`, `docs/DECISIONS.md`, and the latest
    `docs/phases/` record — trust the repo, not memory.
-2. Implement **phase 8** (or the commanded phase), all its parts,
+2. Run the full-repository review (the review chat the owner opens next),
    evidence-first.
 3. End with: CI green (incl. no-device gate) + `app-progress-apk` ·
-   `docs/phases/08-release.md` · roadmap row ✅ · this file updated ·
+   `docs/phases/08-release.md` · roadmap row 🚧 (owner items listed there) · this file updated ·
    short report · **the next-chat prompt printed in chat** (thinking-model
    request first) · stop at the approval gate.

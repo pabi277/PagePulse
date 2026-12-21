@@ -22,7 +22,7 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 | 5 | **Report suite** — `report.html` (score card, findings by severity, 4 thumbnails) · `findings.json` · score-card PNG · **ZIP export** (screenshots + report + JSON, structured) · **Fix-Diff** vs previous audit of the same URL · copy-summary · share intent · reopen | APK produces all four artifact formats; diff shows ±; report ≤5 s | ✅ |
 | 6 | **Scheduled re-audit + notification** — WorkManager re-run · "Feel score improved 62 → 78" notification · history trend | APK re-audits on schedule and notifies with the delta; permission justified in UI | ✅ |
 | 7 | **Polish, motion & budgets** — motion personality applied · a11y/TalkBack pass · dark/large-font complete · cold start ≤2 s / report ≤5 s measured | Visual Pass ≥7 each, ≥48/60; budgets measured (A35 expectations) | ✅ |
-| 8 | **Release prep** — pre-launch security review (safe summary only) · own-APK inspection + size budget · privacy policy + Data Safety · Play checklist · signed release artifact · one ~15-min device pass (airplane-mode core flow; no ads/billing applicable) | No open Critical/High; checklist green; stopped **before** submit — owner's command | 📋 |
+| 8 | **Release prep** — pre-launch security review (safe summary only) · own-APK inspection + size budget · privacy policy + Data Safety · Play checklist · signed release artifact · one ~15-min device pass (airplane-mode core flow; no ads/billing applicable) | No open Critical/High; checklist green; stopped **before** submit — owner's command | 🚧 |
 
 ## Held / cancelled (keep visible)
 

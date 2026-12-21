@@ -42,6 +42,20 @@ push.
   kotlinx-serialization 1.13.0) via version catalog; no experimental or
   abandoned libraries; CI runs lint + detekt + unit tests + scan per push.
 
+## Own-APK inspection (CI evidence, run 50748673037)
+
+- `app-progress.apk` **13,127,271 bytes (12.5 MiB)** — under the
+  16 MiB budget (enforced every run; +~1.2 MiB vs phase 2 for WorkManager
+  + report suite)
+- `com.pabi277.pagepulse` versionCode 1, versionName **0.1.0**,
+  targetSdk/compileSdk 37
+- Permission surface: `INTERNET`, `POST_NOTIFICATIONS` (ours, justified in
+  manifest + UI) plus WorkManager's **library-standard** footprint
+  (`ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `FOREGROUND_SERVICE`,
+  `RECEIVE_BOOT_COMPLETED` for post-reboot work rescheduling,
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` from androidx.core) — no
+  custom receivers/services in the app itself
+
 ## Known limitations (documented, owner decides)
 
 1. **http:// targets**: Android's platform default blocks cleartext on
