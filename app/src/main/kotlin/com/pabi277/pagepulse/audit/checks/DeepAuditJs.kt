@@ -139,7 +139,7 @@ object DeepAuditJs {
           var as = d.querySelectorAll('a[href]');
           for (var a = 0; a < as.length && a < 200; a++) {
             var href = as[a].getAttribute('href') || '';
-            if (!href || href[0] === '#') continue;
+            if (!href || (href[0] === '#' && href[1] !== '/' && href[1] !== '!')) continue;
             var abs = as[a].href;
             if (!abs || seen[abs]) continue;
             seen[abs] = 1;

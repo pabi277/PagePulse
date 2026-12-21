@@ -45,6 +45,7 @@ data class RobotsRules(
  * Pure Kotlin multi-page site discovery, URL normalization, safety blocklist,
  * template deduplication, and weighted Site Feel Score calculation.
  */
+@Suppress("TooManyFunctions") // Focused URL, sitemap, template, and Site Score helpers
 object SiteCrawler {
 
     private const val MAX_SITEMAP_URLS = 150
@@ -55,6 +56,8 @@ object SiteCrawler {
     private const val MAX_SLUG_PARTS = 2
     private const val NUMERIC_MIN_LEN = 2
     private const val HTTP_ERROR_MIN = 400
+    private const val PORT_HTTP = 80
+    private const val PORT_HTTPS = 443
 
     private val BLOCKED_PATH_TOKENS = listOf(
         "logout", "log-out", "signout", "sign-out", "delete", "remove",
@@ -70,24 +73,74 @@ object SiteCrawler {
     private val LOC_REGEX = Regex("<loc>\\s*([^<\\s]+)\\s*</loc>", RegexOption.IGNORE_CASE)
     private val NUMERIC_SEG = Regex("^\\d{$NUMERIC_MIN_LEN,}$")
     private val HEX_ID_SEG = Regex("^[a-f0-9-]{16,}$", RegexOption.IGNORE_CASE)
+    private val YEAR_SLUG_SEG = Regex("^[a-z0-9]+-\\d{4}$", RegexOption.IGNORE_CASE)
 
     private val NON_HTTP_SCHEMES = listOf("mailto:", "tel:", "javascript:")
 
-    /** Resolve [rawHref] relative to [baseUrl], enforce same-origin, strip hashes/tracking. */
+    /** True when [fragment] represents an SPA hash route (e.g. `/learn` or `!/docs`). */
+    fun isHashRoute(fragment: String?): Boolean =
+        fragment != null && (fragment.startsWith("/") || fragment.startsWith("!"))
+
+    /** Resolve [rawHref] relative to [baseUrl], enforce same-origin, preserve `#/` SPA routes. */
     @Suppress("ReturnCount") // Guard-clause heavy URL normalization
     fun normalizeSameOrigin(baseUrl: String, rawHref: String): String? {
         val href = rawHref.trim()
-        if (href.isEmpty() || href.startsWith("#") || NON_HTTP_SCHEMES.any { href.startsWith(it) }) {
-            return null
-        }
+        val isHashHref = href.startsWith("#/") || href.startsWith("#!")
+        if (href.isEmpty() || (href.startsWith("#") && !isHashHref)) return null
+        if (NON_HTTP_SCHEMES.any { href.startsWith(it) }) return null
         val base = runCatching { URI(baseUrl) }.getOrNull() ?: return null
         val resolved = runCatching { base.resolve(href) }.getOrNull() ?: return null
         val scheme = resolved.scheme?.lowercase() ?: return null
         if (!isSameHttpOrigin(scheme, base, resolved)) return null
-        val path = (resolved.rawPath?.takeIf { it.isNotEmpty() } ?: "/").trimEnd('/').ifEmpty { "/" }
+        val rawPath = resolved.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        val fragment = normalizeHashRoute(resolved.rawFragment)
+        val path = when {
+            fragment != null && rawPath.endsWith("/") -> rawPath
+            else -> rawPath.trimEnd('/').ifEmpty { "/" }
+        }
         if (ASSET_EXT.containsMatchIn(path)) return null
         val query = stripTracking(resolved.rawQuery)
-        return URI(scheme, null, resolved.host.lowercase(), resolved.port, path, query, null).toString()
+        return URI(scheme, null, resolved.host.lowercase(), resolved.port, path, query, fragment).toString()
+    }
+
+    /** Human-readable path preserving SPA hash routes (`/Jelet/#/practice`). */
+    fun displayPath(url: String): String = runCatching {
+        val u = URI(url)
+        val path = u.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        val frag = normalizeHashRoute(u.rawFragment)
+        if (frag != null) "$path#$frag" else path
+    }.getOrDefault(url)
+
+    /** Candidate URLs for `robots.txt` / `sitemap.xml` (subpath first for GitHub Pages / sub-apps). */
+    fun discoveryCandidates(startUrl: String, filename: String): List<String> {
+        val uri = runCatching { URI(startUrl) }.getOrNull() ?: return emptyList()
+        val scheme = uri.scheme?.lowercase() ?: return emptyList()
+        if (scheme != "https" && scheme != "http") return emptyList()
+        val host = uri.host ?: return emptyList()
+        val port = if (uri.port > 0 && uri.port != PORT_HTTP && uri.port != PORT_HTTPS) ":${uri.port}" else ""
+        val origin = "$scheme://$host$port"
+        val rawPath = uri.rawPath.orEmpty()
+        val dir = when {
+            rawPath.isEmpty() || rawPath == "/" -> ""
+            rawPath.endsWith("/") -> rawPath.trimEnd('/')
+            else -> rawPath.substringBeforeLast('/').trimEnd('/')
+        }
+        return listOfNotNull(
+            if (dir.isNotEmpty()) "$origin$dir/$filename" else null,
+            "$origin/$filename",
+        ).distinct()
+    }
+
+    /** True when navigating from [currentUrl] to [targetUrl] only changes the SPA `#/` fragment. */
+    fun isSameDocumentHashChange(currentUrl: String, targetUrl: String): Boolean {
+        val a = runCatching { URI(currentUrl) }.getOrNull() ?: return false
+        val b = runCatching { URI(targetUrl) }.getOrNull() ?: return false
+        val sameBase = a.scheme?.lowercase() == b.scheme?.lowercase() &&
+            a.host?.lowercase() == b.host?.lowercase() &&
+            a.port == b.port &&
+            (a.rawPath ?: "/").trimEnd('/') == (b.rawPath ?: "/").trimEnd('/') &&
+            a.rawQuery == b.rawQuery
+        return sameBase && isHashRoute(b.rawFragment) && a.rawFragment != b.rawFragment
     }
 
     private fun isSameHttpOrigin(scheme: String, base: URI, resolved: URI): Boolean {
@@ -138,19 +191,38 @@ object SiteCrawler {
 
     /**
      * Collapse dynamic segments so Smart Crawl covers diverse templates first
-     * (e.g. `/blog/hello-world` and `/blog/second-post` share `/blog/:slug`).
+     * (e.g. `/blog/hello-world` → `/blog/:slug`, `#/papers/jelet-2025` → `/#/papers/:slug`).
      */
     fun templateKey(url: String): String {
-        val path = runCatching { URI(url).rawPath }.getOrNull().orEmpty().trim('/')
-        if (path.isEmpty()) return "/"
-        val parts = path.split('/').mapIndexed { idx, seg ->
+        val uri = runCatching { URI(url) }.getOrNull() ?: return "/"
+        val baseSegs = normalizeTemplateSegments(uri.rawPath.orEmpty().trim('/'))
+        val frag = normalizeHashRoute(uri.rawFragment)
+        val fragPath = frag?.substringBefore('?')?.trim('/')
+        if (fragPath.isNullOrEmpty()) {
+            return if (baseSegs.isEmpty()) "/" else "/" + baseSegs.joinToString("/")
+        }
+        val fragSegs = normalizeTemplateSegments(fragPath)
+        val prefix = if (baseSegs.isEmpty()) "" else "/" + baseSegs.joinToString("/")
+        return "$prefix/#/" + fragSegs.joinToString("/")
+    }
+
+    private fun normalizeTemplateSegments(raw: String): List<String> {
+        if (raw.isEmpty()) return emptyList()
+        return raw.split('/').mapIndexed { idx, seg ->
             when {
                 NUMERIC_SEG.matches(seg) || HEX_ID_SEG.matches(seg) -> ":id"
-                idx >= 1 && seg.count { it == '-' } >= MAX_SLUG_PARTS -> ":slug"
+                idx >= 1 && (YEAR_SLUG_SEG.matches(seg) || seg.count { it == '-' } >= MAX_SLUG_PARTS) -> ":slug"
                 else -> seg.lowercase()
             }
         }
-        return "/" + parts.joinToString("/")
+    }
+
+    private fun normalizeHashRoute(rawFragment: String?): String? {
+        if (!isHashRoute(rawFragment)) return null
+        val frag = rawFragment!!
+        val route = frag.substringBefore('?').trimEnd('/').ifEmpty { "/" }
+        val rawQ = if ('?' in frag) stripTracking(frag.substringAfter('?')) else null
+        return if (rawQ != null) "$route?$rawQ" else route
     }
 
     /** Choose ordered crawl targets up to [mode.maxPages] covering distinct templates first. */
@@ -165,14 +237,14 @@ object SiteCrawler {
         if (mode == CrawlMode.SINGLE) return listOf(start)
         if (mode == CrawlMode.CUSTOM) {
             return customUrls
-                .mapNotNull { normalizeSameOrigin(start, it) }
+                .mapNotNull { normalizeSameOrigin(startUrl, it) }
                 .filter { isSafePath(it) }
                 .distinct()
                 .take(mode.maxPages)
                 .ifEmpty { listOf(start) }
         }
         val pool = discovered
-            .mapNotNull { normalizeSameOrigin(start, it) }
+            .mapNotNull { normalizeSameOrigin(startUrl, it) }
             .filter { it != start && isSafePath(it, disallowedPrefixes) }
             .distinct()
         val picked = mutableListOf(start)

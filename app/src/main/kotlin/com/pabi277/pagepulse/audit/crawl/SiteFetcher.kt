@@ -1,7 +1,6 @@
 package com.pabi277.pagepulse.audit.crawl
 
 import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,16 +19,15 @@ object SiteFetcher {
     private const val HTTP_METHOD_NOT_ALLOWED = 405
     private const val HTTP_OK_MIN = 200
     private const val HTTP_OK_MAX = 299
-    private const val MAX_SITEMAP_CANDIDATES = 3
+    private const val MAX_SITEMAP_CANDIDATES = 4
     private const val MAX_NESTED_SITEMAPS = 2
-    private const val PORT_HTTP = 80
-    private const val PORT_HTTPS = 443
 
     suspend fun discover(startUrl: String): Pair<RobotsRules, List<String>> = withContext(Dispatchers.IO) {
-        val origin = originOf(startUrl) ?: return@withContext RobotsRules() to emptyList()
-        val robotsText = fetchText("$origin/robots.txt").orEmpty()
+        val robotsCandidates = SiteCrawler.discoveryCandidates(startUrl, "robots.txt")
+        if (robotsCandidates.isEmpty()) return@withContext RobotsRules() to emptyList()
+        val robotsText = robotsCandidates.firstNotNullOfOrNull { fetchText(it) }.orEmpty()
         val rules = SiteCrawler.parseRobotsTxt(robotsText)
-        val sitemapCandidates = (rules.sitemaps + "$origin/sitemap.xml").distinct()
+        val sitemapCandidates = (rules.sitemaps + SiteCrawler.discoveryCandidates(startUrl, "sitemap.xml")).distinct()
         val urls = mutableListOf<String>()
         for (sm in sitemapCandidates.take(MAX_SITEMAP_CANDIDATES)) {
             if (urls.isNotEmpty()) break
@@ -60,15 +58,6 @@ object SiteFetcher {
             }
         }
     }
-
-    private fun originOf(url: String): String? = runCatching {
-        val u = URI(url)
-        val scheme = u.scheme?.lowercase() ?: return@runCatching null
-        if (scheme != "https" && scheme != "http") return@runCatching null
-        val host = u.host ?: return@runCatching null
-        val port = if (u.port > 0 && u.port != PORT_HTTP && u.port != PORT_HTTPS) ":${u.port}" else ""
-        "$scheme://$host$port"
-    }.getOrNull()
 
     private fun fetchText(url: String): String? = runCatching {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

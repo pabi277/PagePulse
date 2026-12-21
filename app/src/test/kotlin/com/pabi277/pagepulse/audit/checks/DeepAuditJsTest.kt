@@ -49,4 +49,10 @@ class DeepAuditJsTest {
         assertNull(DeepAuditJs.parse(null))
         assertNull(DeepAuditJs.parse("{nope"))
     }
+
+    @Test
+    fun `link collector keeps hash router routes while skipping plain anchors`() {
+        assertTrue(DeepAuditJs.JS_DEEP_HEALTH.contains("href[1] !== '/'"))
+        assertTrue(DeepAuditJs.JS_DEEP_HEALTH.contains("href[1] !== '!'"))
+    }
 }

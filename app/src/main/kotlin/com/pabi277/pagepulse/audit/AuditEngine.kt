@@ -794,6 +794,16 @@ class AuditEngine(
     }
 
     private suspend fun loadAndWaitUrl(wv: WebView, url: String) {
+        val current = wv.url.orEmpty()
+        if (current.isNotEmpty() && SiteCrawler.isSameDocumentHashChange(current, url)) {
+            val frag = runCatching { URI(url).rawFragment }.getOrNull().orEmpty()
+            val safe = frag.replace("\\", "\\\\").replace("'", "\\'")
+            requestedUrl = url
+            EngineOps.evalJs(wv, "window.location.hash='#$safe'; 'ok';")
+            delay(STEP_SETTLE_MS)
+            EngineOps.waitForFontsAndFrames(wv)
+            return
+        }
         val waiter = CompletableDeferred<Unit>()
         loadWaiter = waiter
         requestedUrl = url
@@ -1029,8 +1039,7 @@ class AuditEngine(
         appendTerminal("Copied AI summary to clipboard.")
     }
 
-    private fun pathOf(url: String): String =
-        runCatching { URI(url).rawPath?.takeIf { it.isNotEmpty() } ?: "/" }.getOrDefault(url)
+    private fun pathOf(url: String): String = SiteCrawler.displayPath(url)
 
     private fun elapsed(): Long = SystemClock.elapsedRealtime() - runStartElapsed
 
@@ -1059,7 +1068,9 @@ class AuditEngine(
     }
 
     private fun sameTarget(a: String, b: String): Boolean {
-        val strip = { u: String -> u.substringAfter("://").removePrefix("www.").trimEnd('/') }
+        val strip = { u: String ->
+            u.substringBefore('#').substringAfter("://").removePrefix("www.").trimEnd('/')
+        }
         return strip(a) == strip(b)
     }
 }

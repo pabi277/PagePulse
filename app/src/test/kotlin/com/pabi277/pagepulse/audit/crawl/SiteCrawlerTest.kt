@@ -90,4 +90,53 @@ class SiteCrawlerTest {
         assertTrue("site-http-errors" in ids)
         assertTrue("site-broken-links" in ids)
     }
+
+    @Test
+    fun `supports subpath discovery and hash-router spa routes for github pages`() {
+        val home = "https://pabi277.github.io/Jelet/"
+        assertEquals(
+            listOf(
+                "https://pabi277.github.io/Jelet/robots.txt",
+                "https://pabi277.github.io/robots.txt",
+            ),
+            SiteCrawler.discoveryCandidates(home, "robots.txt"),
+        )
+        assertEquals(
+            "https://pabi277.github.io/Jelet/#/practice",
+            SiteCrawler.normalizeSameOrigin(home, "#/practice"),
+        )
+        assertEquals(
+            "https://pabi277.github.io/Jelet/#/learn?subject=MATH",
+            SiteCrawler.normalizeSameOrigin(home, "#/learn?subject=MATH&utm_source=test"),
+        )
+        assertNull(SiteCrawler.normalizeSameOrigin(home, "#appMain"))
+        assertEquals("/Jelet/#/practice", SiteCrawler.displayPath("https://pabi277.github.io/Jelet/#/practice"))
+        assertTrue(
+            SiteCrawler.isSameDocumentHashChange(
+                home,
+                "https://pabi277.github.io/Jelet/#/practice",
+            ),
+        )
+        assertEquals(
+            "/jelet/#/papers/:slug",
+            SiteCrawler.templateKey("https://pabi277.github.io/Jelet/#/papers/jelet-2025"),
+        )
+        val picked = SiteCrawler.selectTargets(
+            startUrl = home,
+            discovered = listOf(
+                "https://pabi277.github.io/Jelet/#/papers/jelet-2025",
+                "https://pabi277.github.io/Jelet/#/papers/jelet-2024",
+                "https://pabi277.github.io/Jelet/#/learn",
+                "https://pabi277.github.io/Jelet/#/practice",
+                "https://pabi277.github.io/Jelet/#/papers",
+                "https://pabi277.github.io/Jelet/#/you",
+                "https://pabi277.github.io/Jelet/#/formulas",
+            ),
+            disallowedPrefixes = emptyList(),
+            mode = CrawlMode.SMART,
+        )
+        assertEquals(8, picked.size)
+        assertEquals("https://pabi277.github.io/Jelet/#/learn", picked[2])
+        assertEquals("https://pabi277.github.io/Jelet/#/formulas", picked[6])
+    }
 }
