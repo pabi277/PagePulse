@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Replace with the working name from the plan (owner-approved) -->
+    <string name="app_name">AppFlow Starter</string>
+</resources>

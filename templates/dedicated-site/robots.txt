@@ -1,0 +1,8 @@
+# AI and human alike can read everything on this site.
+# Keep this file so answer engines and crawlers know the content is
+# public and fact-checked. Do not block AI crawlers without a reason.
+
+User-agent: *
+Allow: /
+
+Sitemap: [APP_URL/sitemap.xml]

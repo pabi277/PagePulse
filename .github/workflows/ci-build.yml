@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: MIT
+# Copy to .github/workflows/ci-build.yml in the app repository.
+# Assumes an Android app module named `app` and a Gradle wrapper at repo root.
+# Every push — every phase on any branch — runs tests and uploads a
+# downloadable debug APK artifact (`app-progress-apk`): the owner sideloads it
+# to SEE the phase's increment. It is progress, not a release. Signed release
+# artifacts build on main only.
+# Release signing config must read ANDROID_KEYSTORE_PATH plus the four secret
+# environment variables below in Gradle; fail release builds if they are absent.
+# Configure these GitHub Actions secrets; never commit their values:
+# ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+# ANDROID_KEY_PASSWORD.
+name: Android CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  # contents:write lets the test job commit Visual-Pass screenshots back to
+  # the branch ([skip ci] in the message prevents a loop).
+  contents: write
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests, debug build, progress APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Run unit tests, lint, detekt, and build debug APK
+        run: |
+          chmod +x ./gradlew
+          set -o pipefail
+          ./gradlew --no-daemon --console=plain lintDebug detekt testDebugUnitTest assembleDebug -Proborazzi.test.record=true 2>&1 | tee gradle-build.log || {
+            echo "::group::Gradle failure excerpt"
+            grep -nE "FAILURE:|What went wrong|^\* Try:|^e: |error:" -A6 gradle-build.log | tail -100 || tail -60 gradle-build.log
+            echo "::endgroup::"
+            awk '/What went wrong:/{f=1} f{print} /Try:/{if(f){exit}}' gradle-build.log | head -40 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            grep -nE "Execution failed|Exception|not found|No matching|cannot|Cannot|^e: " gradle-build.log | head -20 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            grep -nE "\.kt:[0-9]+:[0-9]+|\[[A-Z][A-Za-z]+\]" gradle-build.log | head -60 | while IFS= read -r l; do
+              echo "::error::${l}"
+            done
+            exit 1
+          }
+      - name: Surface failing tests as annotations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              root = ET.parse(f).getroot()
+              for case in root.iter('testcase'):
+                  for node in list(case):
+                      if node.tag in ('failure', 'error'):
+                          msg = ((node.get('message') or node.text or '')[:400]).replace('\n', ' | ')
+                          print(f"::error title={case.get('classname')}::{case.get('name')} -- {msg}")
+          PY
+      - name: Security scan (per-phase gate; full audit is the release phase)
+        run: |
+          chmod +x ./scripts/security-scan.sh
+          ./scripts/security-scan.sh
+      - name: Commit Visual Pass screenshots (evidence for the phase gate)
+        run: |
+          if ! ls app/build/outputs/roborazzi/*.png >/dev/null 2>&1; then
+            echo "No Roborazzi outputs — nothing to commit"
+            exit 0
+          fi
+          DIR="docs/visual-pass/latest"
+          mkdir -p "$DIR"
+          rm -f "$DIR"/*.png
+          cp app/build/outputs/roborazzi/*.png "$DIR"/
+          git config user.name "pabi277"
+          git config user.email "chakraborttypabi2772006@gmail.com"
+          git add "$DIR"
+          if git diff --cached --quiet; then
+            echo "Screenshots unchanged"
+            exit 0
+          fi
+          git commit -m "CI: Visual Pass screenshots (roborazzi) [skip ci]"
+          # The agent may have pushed newer code while this run was going;
+          # rebase the evidence commit and never fail the gate on a push race.
+          git pull --rebase origin "$GITHUB_REF_NAME" || true
+          git push || echo "::warning::screenshot commit push rejected — evidence lands on the next run"
+      - name: Upload Visual Pass screenshots (parallel copy of the evidence)
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-pass-screenshots
+          path: app/build/outputs/roborazzi/*.png
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload progress APK (the downloadable result of this phase)
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-progress-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Inspect progress APK (release-gate evidence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          SIZE=$(stat -c%s "$APK")
+          echo "::notice::app-progress-apk size=${SIZE} bytes ($(basename "$APK"))"
+          AAPT=$(find "${ANDROID_HOME:-/opt/android}" -name aapt2 -type f 2>/dev/null | sort | tail -1 || true)
+          if [[ -n "$AAPT" ]]; then
+            "$AAPT" dump badging "$APK" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|uses-permission:)" | head -10               | while IFS= read -r l; do echo "::notice::BADGING ${l}"; done
+          fi
+          BUDGET=$((16 * 1024 * 1024))
+          if [[ "$SIZE" -gt "$BUDGET" ]]; then
+            echo "::error::APK ${SIZE}B exceeds the 16 MiB progress-APK size budget"
+            exit 1
+          fi
+          echo "::notice::size budget OK (<= 16 MiB)"
+
+  signed-release:
+    name: Signed release AAB and APK
+    needs: test
+    if: |
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/8fb7e2fa-pagepulse') &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+      - name: Prepare signing key on runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              missing="$missing $name"
+            fi
+          done
+          if [[ -n "$missing" ]]; then
+            # Never fail the run over absent signing secrets: a standing
+            # red would mask real failures. Visible notice instead; the
+            # signed artifact appears as soon as the owner configures the
+            # four ANDROID_KEYSTORE_* secrets (docs/play/CHECKLIST.md).
+            echo "::notice::Signing secrets not configured:$missing — signed artifact skipped (owner enables secrets to activate)"
+            echo "SIGNING_SKIPPED=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/release-upload.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+      - name: Build signed release AAB and APK
+        if: env.SIGNING_SKIPPED != '1'
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon bundleRelease assembleRelease
+      - name: Upload signed release artifacts
+        if: env.SIGNING_SKIPPED != '1' 
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-android-release
+          path: |
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14

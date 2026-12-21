@@ -1,0 +1,128 @@
+package com.pabi277.pagepulse.audit.report
+
+import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.ScoreResult
+import com.pabi277.pagepulse.audit.checks.Severity
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReportBuilderTest {
+
+    private fun score(total: Int = 74, gated: Boolean = false) = ScoreResult(
+        dims = linkedMapOf(
+            "spacing" to 6.0, "colour" to 8.0, "typography" to 8.0,
+            "consistency" to 9.0, "state" to 9.0, "motion" to 4.0,
+        ),
+        total = total,
+        motionGated = gated,
+    )
+
+    private fun input(
+        findings: List<Finding> = defaultFindings,
+        previous: PreviousAudit? = null,
+        pageTitle: String? = "Example",
+    ) = ReportInput(
+        url = "https://example.com/path",
+        pageTitle = pageTitle,
+        createdAtEpochMs = 1_766_000_000_000,
+        score = score(),
+        findings = findings,
+        shotNames = listOf("w360.png", "w390.png", "w430.png", "w1280.png"),
+        transport = ReportTransport(httpError = "404 Not Found"),
+        previous = previous,
+    )
+
+    private val defaultFindings = listOf(
+        Finding("overflow-360", "spacing", Severity.ERROR, "Horizontal overflow at 360dp", 360),
+        Finding("motion-no-reduced", "motion", Severity.WARN, "No prefers-reduced-motion rule"),
+        Finding("hygiene-meta-desc", "state", Severity.INFO, "No meta description"),
+    )
+
+    @Test
+    fun `report carries score dims findings shots and copy block`() {
+        val html = ReportBuilder.build(input())
+        assertTrue(html.contains("Feel Score"))
+        assertTrue(html.contains("74"))
+        assertTrue(html.contains("width:60%")) // spacing 6.0 → 60%
+        assertTrue(html.contains("overflow-360"))
+        assertTrue(html.contains("motion-no-reduced"))
+        assertTrue(html.contains("hygiene-meta-desc"))
+        assertTrue(html.contains("<img src=\"w360.png\""))
+        assertTrue(html.contains("<img src=\"w1280.png\""))
+        assertTrue(html.contains("Copy summary for AI"))
+        assertTrue(html.contains("id=\"pp-ai\""))
+        assertTrue(html.contains("navigator.clipboard"))
+        assertTrue(html.contains("HTTP 404 Not Found"))
+        // Self-contained: no external references.
+        assertFalse(html.contains("http://"))
+        assertFalse(html.contains("https://cdn"))
+    }
+
+    @Test
+    fun `hostile text is html-escaped`() {
+        val evil = input(
+            findings = listOf(
+                Finding(
+                    "x", "state", Severity.WARN,
+                    "<script>alert('xss')</script> & \"quotes\"",
+                ),
+            ),
+            pageTitle = "<img src=x onerror=alert(1)>",
+        )
+        val html = ReportBuilder.build(evil)
+        assertFalse(html.contains("<script>alert('xss')"))
+        assertTrue(html.contains("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"))
+        assertTrue(html.contains("&lt;img src=x onerror=alert(1)&gt;"))
+        // The report's OWN copy script still exists.
+        assertTrue(html.contains("navigator.clipboard"))
+    }
+
+    @Test
+    fun `diff lists added and fixed findings with marks`() {
+        val previous = PreviousAudit(
+            feelScore = 62,
+            findingIds = setOf("overflow-360", "stale-finding", "motion-no-reduced"),
+        )
+        val html = ReportBuilder.build(input(previous = previous))
+        assertTrue(html.contains("Fix-Diff"))
+        assertTrue(html.contains("62 → 74"))
+        assertTrue(html.contains("(+12)"))
+        assertTrue(html.contains("+ hygiene-meta-desc")) // new since last run
+        assertTrue(html.contains("− stale-finding")) // fixed
+        assertTrue(html.contains("2 unchanged")) // overflow-360 + motion-no-reduced
+    }
+
+    @Test
+    fun `no previous audit means no diff section`() {
+        val html = ReportBuilder.build(input(previous = null))
+        assertFalse(html.contains("Fix-Diff vs previous audit"))
+        assertFalse(html.contains("class=\"diff-score\""))
+        val diff = ReportBuilder.diff(defaultFindings, null)
+        assertTrue(diff == null)
+    }
+
+    @Test
+    fun `ai summary carries url score findings and diff`() {
+        val previous = PreviousAudit(feelScore = 62, findingIds = setOf("stale"))
+        val summary = ReportBuilder.aiSummary(input(previous = previous))
+        assertTrue(summary.contains("URL: https://example.com/path"))
+        assertTrue(summary.contains("Feel Score: 74/100"))
+        assertTrue(summary.contains("[overflow-360]"))
+        assertTrue(summary.contains("1 error, 1 warn, 1 info"))
+        assertTrue(summary.contains("62 → 74 (+12)"))
+        assertTrue(summary.contains("Screenshots: w360.png"))
+        assertTrue(summary.contains("HTTP 404"))
+    }
+
+    @Test
+    fun `clean page still builds`() {
+        val html = ReportBuilder.build(
+            input(findings = emptyList(), pageTitle = null),
+        )
+        assertTrue(html.contains("No findings"))
+        assertTrue(html.contains("Feel Score"))
+        assertNotNull(ReportBuilder.aiSummary(input(findings = emptyList())))
+    }
+}

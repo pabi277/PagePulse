@@ -1,0 +1,168 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="description" content="[APP_TAGLINE — write one honest sentence: what [APP] does and who it is for]" />
+<meta name="robots" content="index,follow" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="[APP_NAME]" />
+<meta property="og:description" content="[APP_TAGLINE]" />
+<meta property="og:image" content="[APP_URL/og.png]" />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="canonical" href="[APP_URL/]" />
+<title>[APP_NAME] — [SHORT_TAGLINE]</title>
+<style>
+  :root{
+    --bg:#0b0d1a; --bg-2:#12162b; --ink:#f4f1ff; --ink-dim:#b9b3d6;
+    --accent:#7c5cff; --accent-2:#ff4d8d; --card:#171c34;
+    --ring:rgba(124,92,255,.35);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg);color:var(--ink);line-height:1.65;-webkit-font-smoothing:antialiased}
+  .container{max-width:1040px;margin:0 auto;padding:0 20px}
+  header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);
+    background:rgba(11,13,26,.72);border-bottom:1px solid rgba(255,255,255,.06)}
+  header .container{display:flex;align-items:center;justify-content:space-between;
+    height:60px}
+  .brand{display:flex;gap:10px;align-items:center;font-weight:700;letter-spacing:.02em;font-size:1.05rem}
+  .brand-dot{width:26px;height:26px;border-radius:8px;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    box-shadow:0 0 18px var(--ring)}
+  nav a{color:var(--ink-dim);text-decoration:none;font-size:.9rem;margin-left:18px;transition:color .2s}
+  nav a:hover{color:var(--ink)}
+  .hero{position:relative;padding:92px 0 78px;overflow:hidden;
+    background:radial-gradient(1000px 420px at 80% -10%,rgba(124,92,255,.28),transparent 60%),
+               radial-gradient(700px 380px at 10% 110%,rgba(255,77,141,.18),transparent 60%),
+               linear-gradient(180deg,var(--bg) 0%,var(--bg-2) 100%)}
+  .hero>.container{position:relative}
+  .eyebrow{display:inline-block;padding:6px 14px;border-radius:999px;font-size:.78rem;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--accent);
+    border:1px solid var(--ring);background:rgba(124,92,255,.1);animation:glow 3.2s ease-in-out infinite}
+  .hero h1{font-size:clamp(2.4rem,5.4vw,4.3rem);line-height:1.06;margin:26px 0 18px;letter-spacing:-.03em;
+    background:linear-gradient(105deg,#fff 10%,#d8ccff 55%,#ffd4e6 90%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:sheen 6s linear infinite}
+  .hero .tagline{font-size:clamp(1.05rem,1.9vw,1.35rem);color:var(--ink-dim);max-width:46ch;margin:0 0 28px}
+  .cta-row{display:flex;gap:14px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;gap:10px;padding:14px 24px;border-radius:14px;
+    font-weight:700;text-decoration:none;transition:transform .18s ease,box-shadow .18s ease}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;
+    box-shadow:0 12px 32px var(--ring)}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 18px 42px var(--ring)}
+  .btn-ghost{border:1px solid rgba(255,255,255,.16);color:var(--ink)}
+  .btn-ghost:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.32)}
+  .hero-visual{position:absolute;right:-60px;top:-40px;width:min(46vw,480px);opacity:.95;
+    animation:float 7s ease-in-out infinite;filter:saturate(1.25) contrast(1.05)}
+  .hero-visual img,.hero-visual .visual-fallback{width:100%;border-radius:24px;
+    box-shadow:0 30px 80px rgba(0,0,0,.55);
+    background:linear-gradient(160deg,var(--accent),var(--accent-2))}
+  .visual-fallback{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;
+    color:#fff;font-weight:700;font-size:1.4rem;text-align:center;padding:24px}
+  section.block{padding:54px 0}
+  .block h2{font-size:clamp(1.5rem,3vw,2rem);letter-spacing:-.02em;margin:0 0 24px;animation:fadeUp .8s ease both}
+  .grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  .card{background:var(--card);border:1px solid rgba(255,255,255,.07);border-radius:18px;
+    padding:22px;transition:transform .2s ease,border-color .2s ease}
+  .card:hover{transform:translateY(-4px);border-color:var(--ring)}
+  .card h3{margin:0 0 8px;font-size:1.05rem;color:#fff}
+  .card p{margin:0;color:var(--ink-dim);font-size:.95rem}
+  .card .icon{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;
+    justify-content:center;font-size:20px;background:rgba(124,92,255,.16);margin-bottom:12px}
+  .strip{background:linear-gradient(90deg,rgba(124,92,255,.12),rgba(255,77,141,.12));
+    border-top:1px solid rgba(255,255,255,.06);border-bottom:1px solid rgba(255,255,255,.06)}
+  .strip .container{display:flex;gap:28px;justify-content:space-between;flex-wrap:wrap;padding:26px 20px;font-size:.95rem}
+  .strip b{color:#fff;font-size:1.05rem}
+  footer{padding:42px 0;text-align:center;color:var(--ink-dim);border-top:1px solid rgba(255,255,255,.06)}
+  footer a{color:var(--ink);text-decoration:none}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-18px)}}
+  @keyframes glow{0%,100%{box-shadow:0 0 6px var(--ring)}50%{box-shadow:0 0 24px var(--ring)}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+  @keyframes sheen{0%{background-position:-200% 0}100%{background-position:200% 0}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  @media (max-width:880px){.hero-visual{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <div class="brand"><span class="brand-dot"></span>[APP_NAME]</div>
+    <nav>
+      <a href="/answers.html">Answers</a>
+      <a href="[ABOUT_URL]">About</a>
+      <a href="[APP_URL]">App</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="container">
+      <span class="eyebrow">[APP_TAGLINE_SHORT — e.g. Offline first · No account needed]</span>
+      <h1>[APP_NAME]</h1>
+      <p class="tagline">[one honest, specific sentence: what the app does, who it is for, what makes it different — write it from the repo, never invented]</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="[PLAY_STORE_URL]">Get it on Google Play</a>
+        <a class="btn btn-ghost" href="/answers.html">Read the honest answers</a>
+      </div>
+    </div>
+    <!-- TODO: add a real screenshot/hero image — /screenshots/hero.png
+         Replace .visual-fallback with <img src="/screenshots/hero.png" alt="[APP_NAME] on a phone" loading="lazy"> -->
+    <div class="hero-visual">
+      <div class="visual-fallback">[APP_NAME]<br>[screenshot / hero image]</div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="container">
+      <h2>Why it exists</h2>
+      <div class="grid">
+        <div class="card"><div class="icon">•</div><h3>[Benefit 1 — title]</h3><p>[one honest sentence]</p></div>
+        <div class="card"><div class="icon">•</div><h3>[Benefit 2 — title]</h3><p>[one honest sentence]</p></div>
+        <div class="card"><div class="icon">•</div><h3>[Benefit 3 — title]</h3><p>[one honest sentence]</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block strip">
+    <div class="container">
+      <div><b>[FIG_1 — e.g. 1.2 MB]</b><br>[metric 1]</div>
+      <div><b>[FIG_2 — offline?]</b><br>[metric 2 — e.g. 100% offline]</div>
+      <div><b>[FIG_3 — no account?]</b><br>[metric 3 — e.g. no sign-in]</div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="container">
+      <h2>How it feels</h2>
+      <!-- TODO: app screenshots — /screenshots/*.png, and a small CSS filter
+           treatment (saturate/brightness/contrast) so the visuals read as
+           one family. -->
+      <div class="grid">
+        <div class="card" style="filter:saturate(1.2) contrast(1.05)"><h3>[Screenshot 1 — description]</h3><p>[what the owner sees — one honest sentence]</p></div>
+        <div class="card" style="filter:saturate(1.2) contrast(1.05)"><h3>[Screenshot 2 — description]</h3><p>[…]</p></div>
+        <div class="card" style="filter:saturate(1.2) contrast(1.05)"><h3>[Screenshot 3 — description]</h3><p>[…]</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="container">
+      <h2>Honest answers</h2>
+      <!-- TODO: 2–3 of the most-asked questions inline, full FAQ on /answers.html -->
+      <p>[Is it free? Two honest sentences.]</p>
+      <p>[Does it need an account? Two honest sentences.]</p>
+      <a class="btn btn-ghost" href="/answers.html" style="margin-top:16px">All questions and answers →</a>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="container">
+    <p><a href="[APP_URL]">[APP_NAME]</a> · <a href="/answers.html">Answers (AI-facing)</a> · <a href="[PRIVACY_URL]">Privacy</a></p>
+    <p style="font-size:.85rem">[APP_TAGLINE_SHORT]</p>
+  </div>
+</footer>
+</body>
+</html>

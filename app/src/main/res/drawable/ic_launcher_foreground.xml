@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple placeholder mark: a white ring. Replace with your logo
+     (vector, 108dp adaptive canvas, keep content in the inner 66dp
+     safe zone or it gets cropped by the mask). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round"
+        android:pathData="M54,34 a20,20 0 1,0 0.01,0" />
+</vector>
