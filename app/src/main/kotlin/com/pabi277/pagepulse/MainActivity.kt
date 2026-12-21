@@ -1,6 +1,7 @@
 package com.pabi277.pagepulse
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,6 +28,11 @@ class MainActivity : ComponentActivity() {
     private val sharedSeed = MutableStateFlow<SharedSeed?>(null)
     private var seedCounter = 0L
 
+    // Night-mode bit from the last swallowed config change (manifest handles
+    // uiMode, so no Activity recreation happens — the theme scope must be
+    // told about the flip explicitly). Null → fall back to live configuration.
+    private var systemDarkOverride by mutableStateOf<Boolean?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -35,7 +41,7 @@ class MainActivity : ComponentActivity() {
             val seed by sharedSeed.collectAsState()
             val store = remember { SettingsStore(applicationContext) }
             var settings by remember { mutableStateOf(store.load()) }
-            PagePulseTheme(darkTheme = isDarkFor(settings.themeMode)) {
+            PagePulseTheme(darkTheme = isDarkFor(settings.themeMode, systemDarkOverride)) {
                 AppRoot(
                     sharedSeed = seed,
                     settings = settings,
@@ -51,6 +57,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         seedFrom(intent)?.let { sharedSeed.value = it }
+    }
+
+    /**
+     * The manifest swallows uiMode/locale/fontScale/density changes (so a
+     * running audit's WebView survives), so system dark-mode flips arrive
+     * here instead of via recreation — record the new night-mode bit so the
+     * theme scope recomposes with it (audit fix H1, 2026-12-21).
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        systemDarkOverride =
+            (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     }
 
     private fun seedFrom(intent: Intent?): SharedSeed? {

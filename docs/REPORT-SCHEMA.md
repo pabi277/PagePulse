@@ -237,4 +237,4 @@ PagePulse-<sanitized-host>-<last-6-alnum-of-auditId>.zip
 | `site-http-errors` | `state` | `ERROR` | One or more crawled pages returned HTTP `>= 400` |
 | `site-broken-links` | `state` | `WARN` | One or more broken links detected across the crawl |
 
-*(Note: some rules appear in both `ChecksJs` and `DeepAuditJs` under distinct IDs — e.g. `a11y-img-alt` vs `img-missing-alt`, `a11y-lang` vs `a11y-missing-lang`, `hygiene-meta-desc` vs `seo-meta-desc`. Treat duplicate signals on the same root cause as one real fix item.)*
+*(Note: some rules appear in both `ChecksJs` and `DeepAuditJs` under distinct IDs — e.g. `a11y-img-alt` vs `img-missing-alt`, `a11y-lang` vs `a11y-missing-lang`, `hygiene-meta-desc` vs `seo-meta-desc`. Treat duplicate signals on the same root cause as one real fix item. **Scoring follows that rule:** `Score.compute` collapses each root cause to one representative (`Score.ROOT_CAUSE_ALIASES` — canonical IDs `a11y-img-alt`, `a11y-lang`, `hygiene-meta-desc`; the most severe signal wins), so the Feel Score never double-penalises one problem. The report and `findings.json` still list every signal unchanged.)*

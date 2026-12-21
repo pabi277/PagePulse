@@ -87,4 +87,81 @@ class ScoreTest {
         assertTrue(r.total in 0..100)
         assertTrue(r.dims.values.all { it >= 0.0 && it <= 10.0 })
     }
+
+    // --- Root-cause dedup (audit fix H2): both checkers report some problems
+    // under two stable IDs — the score must count them once. ---
+
+    @Test
+    fun `missing alt reported by both checkers deducts once`() {
+        val r = Score.compute(
+            listOf(
+                f("a11y-img-alt", Score.DIM_CONSISTENCY, Severity.WARN),
+                f("img-missing-alt", Score.DIM_TYPOGRAPHY, Severity.WARN),
+            ),
+        )
+        // Canonical representative (a11y-img-alt) wins the tie → one WARN in
+        // consistency; the alias must not also dent typography.
+        assertEquals(9.0, r.dims.getValue(Score.DIM_CONSISTENCY), 0.001)
+        assertEquals(10.0, r.dims.getValue(Score.DIM_TYPOGRAPHY), 0.001)
+    }
+
+    @Test
+    fun `lang pair deducts once at the stronger severity`() {
+        val r = Score.compute(
+            listOf(
+                f("a11y-lang", Score.DIM_CONSISTENCY, Severity.WARN),
+                f("a11y-missing-lang", Score.DIM_CONSISTENCY, Severity.INFO),
+            ),
+        )
+        // One WARN (−1), not WARN + INFO (−1.5).
+        assertEquals(9.0, r.dims.getValue(Score.DIM_CONSISTENCY), 0.001)
+    }
+
+    @Test
+    fun `meta description pair deducts once in the canonical dim`() {
+        val r = Score.compute(
+            listOf(
+                f("hygiene-meta-desc", Score.DIM_STATE, Severity.INFO),
+                f("seo-meta-desc", Score.DIM_CONSISTENCY, Severity.INFO),
+            ),
+        )
+        assertEquals(9.5, r.dims.getValue(Score.DIM_STATE), 0.001)
+        assertEquals(10.0, r.dims.getValue(Score.DIM_CONSISTENCY), 0.001)
+    }
+
+    @Test
+    fun `stronger severity wins as the root-cause representative`() {
+        val r = Score.compute(
+            listOf(
+                f("a11y-img-alt", Score.DIM_CONSISTENCY, Severity.WARN),
+                f("img-missing-alt", Score.DIM_TYPOGRAPHY, Severity.ERROR),
+            ),
+        )
+        assertEquals(8.0, r.dims.getValue(Score.DIM_TYPOGRAPHY), 0.001)
+        assertEquals(10.0, r.dims.getValue(Score.DIM_CONSISTENCY), 0.001)
+    }
+
+    @Test
+    fun `identical id from several pages deducts once`() {
+        val r = Score.compute(
+            listOf(
+                f("a11y-lang", Score.DIM_CONSISTENCY, Severity.WARN),
+                f("a11y-lang", Score.DIM_CONSISTENCY, Severity.WARN),
+            ),
+        )
+        assertEquals(9.0, r.dims.getValue(Score.DIM_CONSISTENCY), 0.001)
+    }
+
+    @Test
+    fun `dedupe preserves first-appearance order and keeps unrelated findings`() {
+        val out = Score.dedupeRootCauses(
+            listOf(
+                f("a", Score.DIM_STATE, Severity.INFO),
+                f("img-missing-alt", Score.DIM_TYPOGRAPHY, Severity.WARN),
+                f("a11y-img-alt", Score.DIM_CONSISTENCY, Severity.WARN),
+                f("b", Score.DIM_STATE, Severity.INFO),
+            ),
+        )
+        assertEquals(listOf("a", "a11y-img-alt", "b"), out.map { it.id })
+    }
 }

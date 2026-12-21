@@ -72,9 +72,18 @@ fun PagePulseTheme(
     )
 }
 
+/**
+ * Resolve the active dark-theme flag for [mode].
+ *
+ * [systemDark] carries the night-mode bit observed in
+ * `Activity.onConfigurationChanged` — needed because the manifest swallows
+ * `uiMode` changes (no Activity recreation), so [isSystemInDarkTheme] alone
+ * would not be re-evaluated on a system theme flip. Null → read the live
+ * configuration (initial composition / after recreation).
+ */
 @Composable
-fun isDarkFor(mode: ThemeMode): Boolean = when (mode) {
-    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+fun isDarkFor(mode: ThemeMode, systemDark: Boolean? = null): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> systemDark ?: isSystemInDarkTheme()
     ThemeMode.LIGHT -> false
     ThemeMode.DARK -> true
 }
