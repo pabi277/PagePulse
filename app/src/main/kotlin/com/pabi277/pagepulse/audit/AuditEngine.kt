@@ -1274,7 +1274,7 @@ class AuditEngine(
             heightDp = width.defaultHeightDp,
             desktopMode = width.isDesktop,
             loadProgress = 0,
-            loadStage = "Connecting…",
+            loadStage = "Loading page — connecting…",
         )
         onUpdate(state)
         delay(SETTLE_MS)
@@ -1321,7 +1321,7 @@ class AuditEngine(
         hasSeenPageStart = false
         lastLoadFinished = false
         pageProgress = 0
-        updateLoadStage("Connecting…")
+        updateLoadStage("Loading page — connecting…")
         trigger()
         val finishedInTime = withTimeoutOrNull(loadTimeoutMs) { waiter.await() } != null
         loadWaiter = null
