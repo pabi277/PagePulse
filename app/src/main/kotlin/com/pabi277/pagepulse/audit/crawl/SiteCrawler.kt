@@ -71,6 +71,7 @@ object SiteCrawler {
     private val HEX_ID_SEG = Regex("^[a-f0-9-]{16,}$", RegexOption.IGNORE_CASE)
 
     /** Resolve [rawHref] relative to [baseUrl], enforce same-origin, strip hashes/tracking. */
+    @Suppress("ReturnCount") // Guard-clause heavy URL normalization
     fun normalizeSameOrigin(baseUrl: String, rawHref: String): String? {
         val href = rawHref.trim()
         if (href.isEmpty() || href.startsWith("#")) return null

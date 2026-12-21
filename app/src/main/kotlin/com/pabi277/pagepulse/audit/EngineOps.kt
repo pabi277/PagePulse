@@ -93,8 +93,11 @@ internal object EngineOps {
     }
 
     private fun listOrEmpty(header: String, items: List<String>): String =
-        if (items.isEmpty()) "$header: none."
-        else -> "$header:\n" + items.take(MAX_PREVIEW_LINKS).joinToString("\n") { "  • $it" }
+        if (items.isEmpty()) {
+            "$header: none."
+        } else {
+            "$header:\n" + items.take(MAX_PREVIEW_LINKS).joinToString("\n") { "  • $it" }
+        }
 
     suspend fun evalJs(wv: WebView, js: String): String? =
         suspendCancellableCoroutine { cont ->

@@ -127,6 +127,7 @@ object WebViewCapture {
     }
 
     /** Capture one element matching [rectJson] (`{"x","y","w","h"}` CSS px) inside current view. */
+    @Suppress("LongParameterList")
     suspend fun captureCrop(
         wv: WebView,
         outFile: File,

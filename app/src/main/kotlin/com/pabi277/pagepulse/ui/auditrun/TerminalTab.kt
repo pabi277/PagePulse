@@ -51,6 +51,7 @@ import java.io.File
 
 private const val OUTPUT_MIN_DP = 150
 private const val OUTPUT_MAX_DP = 240
+private const val THUMB_LABEL_CHARS = 8
 
 /**
  * Upgraded `>_` Terminal tab: chained commands, inline screenshot gallery
@@ -155,7 +156,7 @@ private fun ShotThumbsStrip(shots: List<ShotRecord>, onSelect: (ShotRecord) -> U
                     )
                 }
                 Text(
-                    shot.name.removeSuffix(".png").take(8),
+                    shot.name.removeSuffix(".png").take(THUMB_LABEL_CHARS),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                 )

@@ -83,6 +83,8 @@ object CommandRunner {
     private const val DEFAULT_CRAWL = 8
     private const val MAX_CRAWL = 25
     private const val MAX_TYPO_DIST = 2
+    private const val MAX_SUGGESTIONS = 6
+    private const val MAX_SHOT_TOKENS = 3
 
     val ALLOWED_CHECKS: Set<String> =
         setOf("overflow", "tap", "motion", "3d", "css", "a11y", "text", "fps", "deep", "all")
@@ -210,7 +212,7 @@ object CommandRunner {
     fun suggest(prefix: String): List<String> {
         val q = prefix.trim().lowercase()
         if (q.isEmpty()) return emptyList()
-        return (ALL_VERBS + QUICK_CHIPS).distinct().filter { it.startsWith(q) }.take(6)
+        return (ALL_VERBS + QUICK_CHIPS).distinct().filter { it.startsWith(q) }.take(MAX_SUGGESTIONS)
     }
 
     fun helpText(): String = buildString {
@@ -303,7 +305,7 @@ object CommandRunner {
 
     private fun parseShot(arg: String): ParsedCommand {
         if (arg.isBlank()) return ParsedCommand.Shot(ShotMode.Viewport, null)
-        val tokens = arg.split(Regex("\\s+"), limit = 3)
+        val tokens = arg.split(Regex("\\s+"), limit = MAX_SHOT_TOKENS)
         val head = tokens[0].lowercase()
         return when (head) {
             "full", "page" -> validShot(ShotMode.Full, tokens.getOrNull(1))
