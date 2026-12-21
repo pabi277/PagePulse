@@ -112,9 +112,7 @@ internal fun HistoryList(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ -> /* schedule is already stored; permission only gates the notice */ }
-    val scheduledIds = remember(records, scheduleVersion) {
-        records.associate { it.id to ReauditScheduler.isScheduled(context, it.id) }
-    }
+    val scheduledIds = rememberScheduledIds(records, scheduleVersion)
 
     Column(Modifier.padding(top = 8.dp)) {
         Text(
