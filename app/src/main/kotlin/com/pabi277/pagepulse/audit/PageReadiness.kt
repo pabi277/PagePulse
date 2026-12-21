@@ -160,7 +160,9 @@ object PageReadiness {
             stablePolls >= INTERACTIVE_STABLE_POLLS &&
             sinceWaitStartMs >= INTERACTIVE_SETTLE_MS
         val hardReady = sinceWaitStartMs >= INTERACTIVE_HARD_WAIT_MS
-        return if (mediaDone && fontsDone && (progressReady || hardReady)) {
+        val assetsDone = mediaDone && fontsDone
+        val timeReady = progressReady || hardReady
+        return if (assetsDone && timeReady) {
             ReadinessVerdict.READY
         } else {
             ReadinessVerdict.WAITING_DOCUMENT
