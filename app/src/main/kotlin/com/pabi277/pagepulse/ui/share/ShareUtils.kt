@@ -8,43 +8,49 @@ import java.io.File
 
 /**
  * Outbound share / open-report intents via FileProvider (content URIs —
- * never file://). Each helper returns false when the artifact is missing.
+ * never file://). Builders return null when the artifact is missing so
+ * tests can assert intent content without launching activities.
  */
 object ShareUtils {
 
     private const val AUTHORITY = "com.pabi277.pagepulse.fileprovider"
+    private const val SUBJECT = "PagePulse report"
 
     private fun auditDir(context: Context, auditId: String): File =
         File(context.filesDir, "audits/$auditId")
 
-    /** Share `<audit>/report.zip` (report + JSON + score card + shots). */
-    fun shareAuditZip(context: Context, auditId: String): Boolean {
+    /** Chooser for sharing `<audit>/report.zip` (report + JSON + card + shots). */
+    fun shareZipIntent(context: Context, auditId: String): Intent? {
         val zip = File(auditDir(context, auditId), ReportPackager.ZIP_NAME)
-        if (!zip.exists()) return false
-        return shareFile(context, zip, "application/zip", "PagePulse report")
+        if (!zip.exists()) return null
+        val uri = FileProvider.getUriForFile(context, AUTHORITY, zip)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, SUBJECT)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(send, SUBJECT)
     }
 
-    /** Open `<audit>/shots/report.html` in the user's browser. */
-    fun openAuditReport(context: Context, auditId: String): Boolean {
+    /** VIEW intent for `<audit>/shots/report.html`. */
+    fun openReportIntent(context: Context, auditId: String): Intent? {
         val html = File(File(auditDir(context, auditId), "shots"), "report.html")
-        if (!html.exists()) return false
+        if (!html.exists()) return null
         val uri = FileProvider.getUriForFile(context, AUTHORITY, html)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "text/html")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
-    private fun shareFile(context: Context, file: File, mime: String, subject: String): Boolean {
-        val uri = FileProvider.getUriForFile(context, AUTHORITY, file)
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = mime
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, subject)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(send, subject)
-        return runCatching { context.startActivity(chooser) }.isSuccess
-    }
+    fun shareAuditZip(context: Context, auditId: String): Boolean =
+        shareZipIntent(context, auditId)?.let { intent ->
+            runCatching { context.startActivity(intent) }.isSuccess
+        } ?: false
+
+    fun openAuditReport(context: Context, auditId: String): Boolean =
+        openReportIntent(context, auditId)?.let { intent ->
+            runCatching { context.startActivity(intent) }.isSuccess
+        } ?: false
 }
