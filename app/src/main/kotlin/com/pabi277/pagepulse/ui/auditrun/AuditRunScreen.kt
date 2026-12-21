@@ -270,7 +270,7 @@ private fun StageOverlayContainer(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showWidthPicker,
                 enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
                 exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
