@@ -41,6 +41,7 @@ internal object EngineOps {
         wv: WebView,
         mode: ShotMode,
         outFile: File,
+        maxBands: Int = WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS,
     ): WebViewCapture.CaptureResult = when (mode) {
         ShotMode.Viewport -> WebViewCapture.captureViewport(wv, outFile)
         ShotMode.Full -> {
@@ -49,7 +50,7 @@ internal object EngineOps {
                 ?: FALLBACK_PAGE_H
             val viewH = wv.height.coerceAtLeast(1)
             val density = wv.resources.displayMetrics.density.coerceAtLeast(1f)
-            WebViewCapture.captureFullPage(wv, outFile, pageH, (viewH / density).toInt())
+            WebViewCapture.captureFullPage(wv, outFile, pageH, (viewH / density).toInt(), maxBands)
         }
         ShotMode.Annotated -> {
             evalJs(wv, MotionCssInspector.JS_HIGHLIGHT_ISSUES)

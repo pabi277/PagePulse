@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.pabi277.pagepulse.audit.capture.WebViewCapture
 import com.pabi277.pagepulse.audit.checks.ChecksJs
 import com.pabi277.pagepulse.audit.checks.DeepAuditJs
 import com.pabi277.pagepulse.audit.checks.DeepHealthReport
@@ -538,7 +539,12 @@ class AuditEngine(
         val pageDeep = inspectDeepHealth(wv, width.dp)
         val shotName = SiteCrawler.pageShotFileName(pageNum, pageUrl)
         val out = File(shotsDir, shotName)
-        val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
+        val res = EngineOps.captureShot(
+            wv,
+            ShotMode.Full,
+            out,
+            maxBands = WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS,
+        )
         val savedName = if (res.ok) {
             recordShot(shotName, out, width.dp, res.method)
             shotName
@@ -565,7 +571,12 @@ class AuditEngine(
             val name = "w${width.dp}.png"
             val out = File(shotsDir, name)
             setPhase(Phase.CAPTURING)
-            val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
+            val maxBands = if (width.isDesktop) {
+                WebViewCapture.DESKTOP_MAX_SCROLLS
+            } else {
+                WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS
+            }
+            val res = EngineOps.captureShot(wv, ShotMode.Full, out, maxBands = maxBands)
             if (res.ok) recordShot(name, out, width.dp, res.method)
             state = state.copy(capturedWidths = state.capturedWidths + width.dp)
             push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", "saved (${res.method})"))
@@ -746,7 +757,12 @@ class AuditEngine(
         val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
         val name = if (label != null) "$label.png" else "s${state.widthDp}-$suffix.png"
         val out = File(dir, name)
-        val res = EngineOps.captureShot(wv, mode, out)
+        val maxBands = if (mode == ShotMode.Full) {
+            WebViewCapture.MAX_TERMINAL_BANDS
+        } else {
+            WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS
+        }
+        val res = EngineOps.captureShot(wv, mode, out, maxBands = maxBands)
         if (res.ok) {
             recordShot(name, out, state.widthDp, res.method)
             appendTerminal(

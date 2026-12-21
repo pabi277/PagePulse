@@ -40,8 +40,8 @@ object ReportSuite {
 
     private val findingsJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private const val CONSOLE_EXAMPLE_LEN = 80
-    private const val MAX_INLINE_BYTES = 1_500_000L
-    private const val MAX_INLINE_TOTAL_BYTES = 8_000_000L
+    private const val MAX_INLINE_BYTES = 2_000_000L
+    private const val MAX_INLINE_TOTAL_BYTES = 14_000_000L
 
     /** Transport + console signals as findings (state dim, stable ids). */
     fun transportFindings(

@@ -26,22 +26,37 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Hardware-accelerated WebView screenshot helper.
  *
- * Uses [PixelCopy] on API 26+ when the WebView is attached to a visible window
- * so WebGL/3D/canvas/video layers and scrolled offsets match real screen pixels
- * (software `wv.draw(Canvas)` drops hardware layers and shifts on scroll).
- * Falls back to `wv.draw(Canvas)` only on API 24-25 or detached/test views.
+ * Uses [PixelCopy] on API 26+ clipped strictly to the Compose stage bounds and
+ * transformed WebView window bounds so scaled desktop previews (430–1280dp+)
+ * never leak PagePulse's top bar, bottom sheet, or backdrop. Also supports
+ * delta-sliced full-page stitching that hides fixed/sticky bars across seams.
  */
+@Suppress("TooManyFunctions")
 object WebViewCapture {
+
+    const val DEFAULT_AUDIT_MAX_SCROLLS = 4
+    const val DESKTOP_MAX_SCROLLS = 2
+    const val MAX_TERMINAL_BANDS = 8
 
     private const val PNG_QUALITY = 100
     private const val VISUAL_WAIT_MS = 600L
     private const val PIXEL_COPY_WAIT_MS = 900L
-    private const val SCROLL_SETTLE_MS = 180L
-    private const val MAX_STITCH_BYTES = 24L * 1024L * 1024L // 24 MiB hard cap
+    private const val SCROLL_SETTLE_MS = 220L
+    private const val MAX_STITCH_BYTES = 16L * 1024L * 1024L
+    private const val MAX_STITCH_WIDTH_PX = 720
     private const val BYTES_PER_PIXEL = 4L
-    private const val MAX_BANDS = 8
     private const val MIN_DIM = 1
     private const val MAX_ELEMENT_DIM = 2048
+    private const val SCROLL_END_TOLERANCE_PX = 16
+    private const val SCROLL_DONE_GAP_PX = 4
+    private const val METRIC_PARTS = 3
+    private const val FALLBACK_VIEW_H = 800
+
+    /** Live window-space bounds published by Compose `PersistentWebViewStage`. */
+    @Volatile var stageWindowBounds: Rect? = null
+
+    /** Live transformed window-space bounds published by Compose `AndroidView`. */
+    @Volatile var webViewWindowBounds: Rect? = null
 
     data class CaptureResult(
         val ok: Boolean,
@@ -50,6 +65,18 @@ object WebViewCapture {
         val heightPx: Int = 0,
         val method: String = "none",
         val error: String? = null,
+    )
+
+    private data class PageMetrics(val scrollH: Int, val innerH: Int, val scrollY: Int)
+
+    private data class StitchContext(
+        val canvas: Canvas,
+        val outW: Int,
+        val outScale: Float,
+        val pxPerCss: Float,
+        val targetTotalPxH: Int,
+        val innerH: Int,
+        val maxScrollY: Int,
     )
 
     /** Wait for WebView compositor visual state callback before sampling pixels. */
@@ -84,48 +111,112 @@ object WebViewCapture {
     }
 
     /**
-     * Scroll-and-stitch full page capture bounded by [MAX_STITCH_BYTES] and
-     * [MAX_BANDS] so very long pages never crash with OOM.
+     * Scroll-and-stitch full-page capture capped to [maxBands] viewports (default
+     * [DEFAULT_AUDIT_MAX_SCROLLS]) using exact `window.scrollY` delta slicing so
+     * bands never overlap and fixed/sticky headers or nav bars never repeat.
      */
     suspend fun captureFullPage(
         wv: WebView,
         outFile: File,
         pageCssHeight: Int,
         cssViewportHeight: Int,
+        maxBands: Int = DEFAULT_AUDIT_MAX_SCROLLS,
     ): CaptureResult {
-        val viewW = wv.width
-        val viewH = wv.height
-        if (viewW < MIN_DIM || viewH < MIN_DIM) {
+        if (wv.width < MIN_DIM || wv.height < MIN_DIM) {
             return CaptureResult(ok = false, error = "WebView viewport is zero-sized")
         }
-        val origScrollY = readScrollY(wv)
-        val density = wv.resources.displayMetrics.density.coerceAtLeast(1f)
-        val safeViewCssH = cssViewportHeight.coerceAtLeast(1)
-        val maxScrollableCssH = (MAX_STITCH_BYTES / (viewW.toLong() * BYTES_PER_PIXEL) / density).toInt()
-        val targetCssH = min(pageCssHeight.coerceAtLeast(safeViewCssH), maxScrollableCssH)
-        val bandCount = ceil(targetCssH.toDouble() / safeViewCssH).toInt().coerceIn(1, MAX_BANDS)
-        val totalPxH = (bandCount * viewH).coerceAtMost(
-            (MAX_STITCH_BYTES / (viewW.toLong() * BYTES_PER_PIXEL)).toInt().coerceAtLeast(viewH),
-        )
-        val stitched = createBitmap(viewW, totalPxH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(stitched)
-        var usedMethod = "pixelcopy"
-        for (i in 0 until bandCount) {
-            val yCss = (i * safeViewCssH).coerceAtMost((targetCssH - safeViewCssH).coerceAtLeast(0))
-            evalVoid(wv, "window.scrollTo(0, $yCss);")
-            delay(SCROLL_SETTLE_MS)
-            awaitVisualReady(wv)
-            val grab = grabVisibleBitmap(wv) ?: continue
-            usedMethod = grab.second
-            val destTop = (i * viewH).coerceAtMost(totalPxH - grab.first.height.coerceAtLeast(1))
-            canvas.drawBitmap(grab.first, 0f, destTop.coerceAtLeast(0).toFloat(), null)
-            grab.first.recycle()
+        val metrics = readPageMetrics(wv, pageCssHeight, cssViewportHeight)
+        val maxScrollY = (metrics.scrollH - metrics.innerH).coerceAtLeast(0)
+        val safeBands = maxBands.coerceIn(1, MAX_TERMINAL_BANDS)
+        if (maxScrollY <= SCROLL_END_TOLERANCE_PX || safeBands == 1) {
+            return captureViewport(wv, outFile)
         }
-        evalVoid(wv, "window.scrollTo(0, $origScrollY);")
-        return writePng(stitched, outFile, "$usedMethod-stitch($bandCount)")
+        val bandCount = ceil(metrics.scrollH.toDouble() / metrics.innerH).toInt().coerceIn(2, safeBands)
+        return try {
+            stitchFullPage(wv, outFile, metrics, bandCount, maxScrollY)
+        } finally {
+            evalVoid(wv, JS_RESTORE_FIXED)
+            evalVoid(wv, "window.scrollTo(0, ${metrics.scrollY});")
+        }
     }
 
-    /** Capture one element matching [rectJson] (`{"x","y","w","h"}` CSS px) inside current view. */
+    private suspend fun stitchFullPage(
+        wv: WebView,
+        outFile: File,
+        metrics: PageMetrics,
+        bandCount: Int,
+        maxScrollY: Int,
+    ): CaptureResult {
+        evalVoid(wv, "window.scrollTo(0, 0);")
+        evalVoid(wv, jsHideFixed(bottomOnly = true))
+        delay(SCROLL_SETTLE_MS)
+        awaitVisualReady(wv)
+        val (firstBmp, method) = grabVisibleBitmap(wv)
+            ?: return CaptureResult(ok = false, error = "Could not capture WebView frame")
+        val outW = min(firstBmp.width, MAX_STITCH_WIDTH_PX).coerceAtLeast(MIN_DIM)
+        val outScale = outW.toFloat() / firstBmp.width.coerceAtLeast(MIN_DIM)
+        val pxPerCss = firstBmp.height.toFloat() / metrics.innerH.coerceAtLeast(MIN_DIM)
+        val bandOutH = (firstBmp.height * outScale).roundToInt().coerceAtLeast(MIN_DIM)
+        val maxTotalPxH = (MAX_STITCH_BYTES / (outW.toLong() * BYTES_PER_PIXEL))
+            .toInt()
+            .coerceAtLeast(bandOutH)
+        val targetCssH = min(metrics.scrollH, bandCount * metrics.innerH)
+        val targetTotalPxH = (targetCssH * pxPerCss * outScale).roundToInt().coerceIn(bandOutH, maxTotalPxH)
+        val stitched = createBitmap(outW, targetTotalPxH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(stitched)
+        canvas.drawBitmap(firstBmp, Rect(0, 0, firstBmp.width, firstBmp.height), Rect(0, 0, outW, bandOutH), null)
+        firstBmp.recycle()
+
+        val ctx = StitchContext(canvas, outW, outScale, pxPerCss, targetTotalPxH, metrics.innerH, maxScrollY)
+        evalVoid(wv, jsHideFixed(bottomOnly = false))
+        val (finalY, bandsDrawn) = appendScrolledBands(wv, ctx, bandCount, bandOutH)
+        val finalBmp = cropHeightIfShorter(stitched, finalY)
+        return writePng(finalBmp, outFile, "$method-stitch($bandsDrawn)")
+    }
+
+    private suspend fun appendScrolledBands(
+        wv: WebView,
+        ctx: StitchContext,
+        bandCount: Int,
+        initialDestTop: Int,
+    ): Pair<Int, Int> {
+        var destTop = initialDestTop
+        var prevBottomCss = ctx.innerH
+        var bandsDrawn = 1
+        for (i in 1 until bandCount) {
+            if (destTop >= ctx.targetTotalPxH) break
+            val targetY = (i * ctx.innerH).coerceAtMost(ctx.maxScrollY)
+            evalVoid(wv, "window.scrollTo(0, $targetY);")
+            delay(SCROLL_SETTLE_MS)
+            awaitVisualReady(wv)
+            val actualY = readScrollY(wv)
+            if (actualY <= prevBottomCss - ctx.innerH) continue
+            val bmp = grabVisibleBitmap(wv)?.first ?: continue
+            val skipCss = (prevBottomCss - actualY).coerceAtLeast(0)
+            val srcTop = (skipCss * ctx.pxPerCss).roundToInt().coerceIn(0, bmp.height - 1)
+            val sliceOutH = ((bmp.height - srcTop) * ctx.outScale).roundToInt().coerceAtLeast(MIN_DIM)
+            val destBottom = (destTop + sliceOutH).coerceAtMost(ctx.targetTotalPxH)
+            val src = Rect(0, srcTop, bmp.width, bmp.height)
+            val dst = Rect(0, destTop, ctx.outW, destBottom)
+            ctx.canvas.drawBitmap(bmp, src, dst, null)
+            bmp.recycle()
+            destTop = destBottom
+            prevBottomCss = actualY + ctx.innerH
+            bandsDrawn++
+            if (actualY >= ctx.maxScrollY - SCROLL_DONE_GAP_PX) break
+        }
+        return destTop to bandsDrawn
+    }
+
+    private fun cropHeightIfShorter(stitched: Bitmap, usedHeight: Int): Bitmap {
+        val h = usedHeight.coerceIn(MIN_DIM, stitched.height)
+        if (h >= stitched.height) return stitched
+        val cropped = Bitmap.createBitmap(stitched, 0, 0, stitched.width, h)
+        if (cropped !== stitched) stitched.recycle()
+        return cropped
+    }
+
+    /** Capture one element matching (`leftCss`,`topCss`,`widthCss`,`heightCss`) inside current view. */
     @Suppress("LongParameterList")
     suspend fun captureCrop(
         wv: WebView,
@@ -194,16 +285,8 @@ object WebViewCapture {
     private suspend fun pixelCopyView(wv: WebView): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         val activityWindow = findActivityWindow(wv.context) ?: return null
-        val decor = activityWindow.decorView
-        val winW = decor.width
-        val winH = decor.height
-        if (winW < MIN_DIM || winH < MIN_DIM) return null
-        // getGlobalVisibleRect honors Compose graphicsLayer scale/clip and keeps
-        // PixelCopy strictly inside the WebView bounds (no top bar, sheet, or backdrop).
-        val rect = Rect()
-        if (!wv.getGlobalVisibleRect(rect)) return null
-        if (!rect.intersect(0, 0, winW, winH)) return null
-        if (rect.width() < MIN_DIM || rect.height() < MIN_DIM) return null
+        val rect = computeCaptureRect(wv, activityWindow.decorView.width, activityWindow.decorView.height)
+            ?: return null
         val bmp = createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
         val result = withTimeoutOrNull(PIXEL_COPY_WAIT_MS) {
             suspendCancellableCoroutine<Int> { cont ->
@@ -222,6 +305,17 @@ object WebViewCapture {
             bmp.recycle()
             null
         }
+    }
+
+    /** Intersect Compose WebView bounds, stage bounds, and window bounds (fallback to View rect). */
+    private fun computeCaptureRect(wv: WebView, winW: Int, winH: Int): Rect? {
+        if (winW < MIN_DIM || winH < MIN_DIM) return null
+        val target = webViewWindowBounds?.let { Rect(it) } ?: Rect().also {
+            if (!wv.getGlobalVisibleRect(it)) return null
+        }
+        stageWindowBounds?.let { if (!target.intersect(it)) return null }
+        if (!target.intersect(0, 0, winW, winH)) return null
+        return if (target.width() >= MIN_DIM && target.height() >= MIN_DIM) target else null
     }
 
     private fun findActivityWindow(context: Context): android.view.Window? {
@@ -247,6 +341,20 @@ object WebViewCapture {
         }
     }
 
+    private suspend fun readPageMetrics(wv: WebView, fallbackPageH: Int, fallbackViewH: Int): PageMetrics =
+        suspendCancellableCoroutine { cont ->
+            wv.evaluateJavascript(JS_PAGE_METRICS) { raw ->
+                val parts = raw?.trim('"')?.split(',') ?: emptyList()
+                val sh = if (parts.size == METRIC_PARTS) parts[0].toIntOrNull() else null
+                val ih = if (parts.size == METRIC_PARTS) parts[1].toIntOrNull() else null
+                val sy = if (parts.size == METRIC_PARTS) parts[2].toIntOrNull() else null
+                val safeIh = (ih ?: fallbackViewH).coerceAtLeast(1)
+                val safeSh = (sh ?: fallbackPageH).coerceAtLeast(safeIh)
+                val result = PageMetrics(safeSh, safeIh, (sy ?: 0).coerceAtLeast(0))
+                if (cont.isActive) cont.resume(result)
+            }
+        }
+
     private suspend fun readScrollY(wv: WebView): Int =
         suspendCancellableCoroutine { cont ->
             wv.evaluateJavascript("Math.round(window.scrollY || 0)") { raw ->
@@ -260,4 +368,43 @@ object WebViewCapture {
             wv.evaluateJavascript(js) { if (cont.isActive) cont.resume(Unit) }
         }
     }
+
+    private fun jsHideFixed(bottomOnly: Boolean): String = """
+        (function(){
+          var bottomOnly = $bottomOnly;
+          var vh = window.innerHeight || $FALLBACK_VIEW_H;
+          var all = document.querySelectorAll('*');
+          for (var i = 0; i < all.length && i < 1500; i++) {
+            var el = all[i];
+            var cs = window.getComputedStyle(el);
+            if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+            var r = el.getBoundingClientRect();
+            if (bottomOnly && (cs.position !== 'fixed' || r.top < vh / 2)) continue;
+            if (!el.hasAttribute('data-pp-prev-vis')) {
+              el.setAttribute('data-pp-prev-vis', el.style.visibility || '');
+            }
+            el.style.visibility = 'hidden';
+          }
+        })();
+    """.trimIndent()
+
+    private const val JS_PAGE_METRICS = """
+        (function(){
+          var d = document.documentElement, b = document.body;
+          var sh = Math.max(d ? d.scrollHeight : 0, b ? b.scrollHeight : 0);
+          var ih = window.innerHeight || (d ? d.clientHeight : 0) || $FALLBACK_VIEW_H;
+          return Math.round(sh) + ',' + Math.round(ih) + ',' + Math.round(window.scrollY || 0);
+        })();
+    """
+
+    private const val JS_RESTORE_FIXED = """
+        (function(){
+          var els = document.querySelectorAll('[data-pp-prev-vis]');
+          for (var i = 0; i < els.length; i++) {
+            var prev = els[i].getAttribute('data-pp-prev-vis');
+            els[i].style.visibility = prev || '';
+            els[i].removeAttribute('data-pp-prev-vis');
+          }
+        })();
+    """
 }

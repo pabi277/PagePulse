@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,10 +41,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -62,6 +66,7 @@ import com.pabi277.pagepulse.audit.SheetTab
 import com.pabi277.pagepulse.audit.ShotRecord
 import com.pabi277.pagepulse.audit.WebViewFactory
 import com.pabi277.pagepulse.audit.Width
+import com.pabi277.pagepulse.audit.capture.WebViewCapture
 import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.ui.theme.Motion
 import kotlinx.coroutines.launch
@@ -362,7 +367,21 @@ private fun PersistentWebViewStage(
     state: AuditRunState,
     onWebViewReady: (WebView) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().clipToBounds()) {
+    DisposableEffect(Unit) {
+        onDispose {
+            WebViewCapture.stageWindowBounds = null
+            WebViewCapture.webViewWindowBounds = null
+        }
+    }
+    BoxWithConstraints(
+        contentAlignment = Alignment.TopStart,
+        modifier = Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { coords ->
+            val b = coords.boundsInWindow()
+            WebViewCapture.stageWindowBounds = android.graphics.Rect(
+                b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt(),
+            )
+        },
+    ) {
         val availW = maxWidth
         val availH = maxHeight
         val isDesktopWider = state.widthDp > availW.value
@@ -378,13 +397,23 @@ private fun PersistentWebViewStage(
             Modifier
                 .horizontalScroll(rememberScrollState())
                 .verticalScroll(rememberScrollState())
-                .requiredSize(targetW, targetH)
+                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                .size(targetW, targetH)
         } else {
-            Modifier.requiredSize(targetW, targetH).graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(0f, 0f)
-            }
+            // TopStart unbounded prevents requiredSize from centering wider layouts off-screen.
+            Modifier
+                .wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                .size(targetW, targetH)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                }
+        }.onGloballyPositioned { coords ->
+            val b = coords.boundsInWindow()
+            WebViewCapture.webViewWindowBounds = android.graphics.Rect(
+                b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt(),
+            )
         }
         AndroidView(factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) }, modifier = webMod)
     }
