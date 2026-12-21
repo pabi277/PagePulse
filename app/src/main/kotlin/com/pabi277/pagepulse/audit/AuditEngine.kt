@@ -420,10 +420,7 @@ class AuditEngine(
         firstWidthDp: Int,
         broken: MutableList<BrokenLink>,
     ) {
-        runWalker(wv)
-        EngineOps.evalJs(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
-        delay(STEP_SETTLE_MS)
-        textZoomPass(wv)
+        // Capture & inspect on the pristine page BEFORE PageWalker taps menus/drawers.
         inspectDeepHealth(wv, firstWidthDp)
         captureAllWidths(wv, url, shotsDir)
         val homeShot = "w${firstWidthDp}.png"
@@ -431,6 +428,14 @@ class AuditEngine(
         sessionPages += buildPageSummary(url, 0, wv.title, shotName = homeShot, source = "auto")
         state = state.copy(crawledPages = sessionPages.toList())
         onUpdate(state)
+        runWalker(wv)
+        EngineOps.evalJs(
+            wv,
+            "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));",
+        )
+        EngineOps.evalJs(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
+        delay(STEP_SETTLE_MS)
+        textZoomPass(wv)
         if (crawlMode != CrawlMode.SINGLE) {
             runMultiPageCrawl(wv, url, crawlMode, customUrls, shotsDir, broken)
         }

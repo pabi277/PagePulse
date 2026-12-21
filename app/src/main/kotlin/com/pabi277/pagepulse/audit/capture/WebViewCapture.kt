@@ -132,11 +132,17 @@ object WebViewCapture {
             return captureViewport(wv, outFile)
         }
         val bandCount = ceil(metrics.scrollH.toDouble() / metrics.innerH).toInt().coerceIn(2, safeBands)
+        val prevVScroll = wv.isVerticalScrollBarEnabled
+        val prevHScroll = wv.isHorizontalScrollBarEnabled
+        wv.isVerticalScrollBarEnabled = false
+        wv.isHorizontalScrollBarEnabled = false
         return try {
             stitchFullPage(wv, outFile, metrics, bandCount, maxScrollY)
         } finally {
             evalVoid(wv, JS_RESTORE_FIXED)
             evalVoid(wv, jsScrollInstant(metrics.scrollY))
+            wv.isVerticalScrollBarEnabled = prevVScroll
+            wv.isHorizontalScrollBarEnabled = prevHScroll
         }
     }
 
@@ -381,24 +387,53 @@ object WebViewCapture {
         (function(){
           var bottomOnly = $bottomOnly;
           var vh = window.innerHeight || $FALLBACK_VIEW_H;
-          function maybeHide(el) {
-            if (!el || el.nodeType !== 1) return;
+          if (!document.getElementById('pp-hide-scrollbars')) {
+            var st = document.createElement('style');
+            st.id = 'pp-hide-scrollbars';
+            st.textContent = 'html,body,*{scrollbar-width:none!important}' +
+              '::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+            (document.head || document.documentElement).appendChild(st);
+          }
+          var store = window.__ppHiddenFixed || (window.__ppHiddenFixed = []);
+          var seen = new Set(store.map(function(x){ return x.el; }));
+          var visited = 0;
+          function hideEl(el) {
+            if (!el || el.nodeType !== 1 || seen.has(el)) return;
             var cs = window.getComputedStyle(el);
             if (cs.position !== 'fixed' && cs.position !== 'sticky') return;
             var r = el.getBoundingClientRect();
-            if (bottomOnly && (cs.position !== 'fixed' || r.top < vh / 2)) return;
-            if (!el.hasAttribute('data-pp-prev-vis')) {
-              el.setAttribute('data-pp-prev-vis', el.style.visibility || '');
-            }
-            el.style.visibility = 'hidden';
+            if (r.height >= vh * 0.75 && cs.position === 'fixed') return;
+            if (bottomOnly && (cs.position !== 'fixed' || (r.top < vh / 2 && r.bottom < vh - 8))) return;
+            seen.add(el);
+            store.push({
+              el: el,
+              vis: el.style.getPropertyValue('visibility'),
+              visPrio: el.style.getPropertyPriority('visibility'),
+              op: el.style.getPropertyValue('opacity'),
+              opPrio: el.style.getPropertyPriority('opacity')
+            });
+            el.style.setProperty('visibility', 'hidden', 'important');
+            el.style.setProperty('opacity', '0', 'important');
           }
-          var fast = document.querySelectorAll(
-            'header,nav,footer,aside,[role="navigation"],[role="banner"],' +
-            '[class*="nav"],[class*="sticky"],[class*="fixed"],[class*="fab"],[class*="bar"]'
-          );
-          for (var f = 0; f < fast.length; f++) maybeHide(fast[f]);
-          var all = document.body ? document.body.getElementsByTagName('*') : [];
-          for (var i = 0; i < all.length && i < 20000; i++) maybeHide(all[i]);
+          function walkRoot(root) {
+            if (!root || visited >= 20000) return;
+            var els = root.querySelectorAll ? root.querySelectorAll('*') : [];
+            for (var i = 0; i < els.length && visited < 20000; i++) {
+              visited++;
+              var el = els[i];
+              hideEl(el);
+              if (el.shadowRoot) walkRoot(el.shadowRoot);
+            }
+          }
+          if (document.body) {
+            var fast = document.querySelectorAll(
+              'header,nav,footer,aside,[role="navigation"],[role="banner"],' +
+              '[class*="nav"],[class*="sticky"],[class*="fixed"],[class*="fab"],' +
+              '[class*="bar"],[class*="cookie"],[class*="consent"],[class*="banner"]'
+            );
+            for (var f = 0; f < fast.length; f++) hideEl(fast[f]);
+            walkRoot(document.body);
+          }
         })();
     """.trimIndent()
 
@@ -413,12 +448,18 @@ object WebViewCapture {
 
     private const val JS_RESTORE_FIXED = """
         (function(){
-          var els = document.querySelectorAll('[data-pp-prev-vis]');
-          for (var i = 0; i < els.length; i++) {
-            var prev = els[i].getAttribute('data-pp-prev-vis');
-            els[i].style.visibility = prev || '';
-            els[i].removeAttribute('data-pp-prev-vis');
+          var st = document.getElementById('pp-hide-scrollbars');
+          if (st && st.parentNode) st.parentNode.removeChild(st);
+          var store = window.__ppHiddenFixed || [];
+          for (var i = 0; i < store.length; i++) {
+            var item = store[i], el = item.el;
+            if (!el || !el.style) continue;
+            if (item.vis) el.style.setProperty('visibility', item.vis, item.visPrio || '');
+            else el.style.removeProperty('visibility');
+            if (item.op) el.style.setProperty('opacity', item.op, item.opPrio || '');
+            else el.style.removeProperty('opacity');
           }
+          window.__ppHiddenFixed = [];
         })();
     """
 }

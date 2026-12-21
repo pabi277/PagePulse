@@ -99,8 +99,12 @@ object DeepAuditJs {
             if (!hasL) noLbl++;
           }
           function parseRgb(s) {
-            var m = String(s).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+            var m = String(s).match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\/\s]+([\d.]+))?\s*\)/i);
             return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
+          }
+          function blendRgb(fg, bg) {
+            var a = fg[3], inv = 1 - a;
+            return [fg[0] * a + bg[0] * inv, fg[1] * a + bg[1] * inv, fg[2] * a + bg[2] * inv, 1];
           }
           function lum(rgb) {
             return [0,1,2].reduce(function(acc, idx, j) {
@@ -110,20 +114,27 @@ object DeepAuditJs {
             }, 0);
           }
           function bgOf(el) {
-            while (el && el !== d) {
-              var bg = parseRgb(getComputedStyle(el).backgroundColor);
-              if (bg && bg[3] > 0.2) return bg;
-              el = el.parentElement;
+            var layers = [], cur = el, guard = 0;
+            while (cur && cur !== d && guard++ < 40) {
+              var bg = parseRgb(getComputedStyle(cur).backgroundColor);
+              if (bg && bg[3] > 0) {
+                layers.push(bg);
+                if (bg[3] >= 0.99) break;
+              }
+              cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
             }
-            return [255, 255, 255, 1];
+            var acc = [255, 255, 255, 1];
+            for (var li = layers.length - 1; li >= 0; li--) acc = blendRgb(layers[li], acc);
+            return acc;
           }
           var txtEls = d.querySelectorAll('p,a,button,li,span,h1,h2,h3,h4'), lowC = 0;
           for (var t = 0; t < txtEls.length && t < 120; t++) {
             var te = txtEls[t];
             if (!te.innerText || te.offsetParent === null) continue;
             var cs = getComputedStyle(te), fg = parseRgb(cs.color), bg = bgOf(te);
-            if (!fg || !bg) continue;
-            var l1 = lum(fg), l2 = lum(bg), ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            if (!fg || fg[3] === 0 || !bg) continue;
+            var fgB = fg[3] < 0.99 ? blendRgb(fg, bg) : fg;
+            var l1 = lum(fgB), l2 = lum(bg), ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
             var minR = parseFloat(cs.fontSize) >= 24 ? 3 : 4.5;
             if (ratio < minR) lowC++;
           }

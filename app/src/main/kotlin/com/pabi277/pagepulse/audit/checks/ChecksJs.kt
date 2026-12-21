@@ -219,12 +219,17 @@ object ChecksJs {
           var els = d.querySelectorAll('a,button,[role=button],input[type=submit],input[type=button],select,textarea');
           var small = 0, sample = [];
           for (var i = 0; i < els.length && i < 400; i++) {
-            var b = els[i].getBoundingClientRect();
+            var el = els[i];
+            var ecs = getComputedStyle(el);
+            if (ecs.display === 'none' || ecs.visibility === 'hidden' || parseFloat(ecs.opacity) === 0) continue;
+            if (el.getAttribute('aria-hidden') === 'true') continue;
+            if (ecs.clip === 'rect(0px, 0px, 0px, 0px)' || (ecs.clipPath || '').indexOf('inset(50%)') >= 0) continue;
+            var b = el.getBoundingClientRect();
             var offscreen = b.right <= 0 || b.bottom <= 0 || b.left < -100 || b.top < -100;
-            if (!offscreen && b.width > 0 && b.height > 0 && (b.width < 48 || b.height < 48)) {
+            if (!offscreen && b.width > 2 && b.height > 2 && (b.width < 48 || b.height < 48)) {
               small++;
               if (sample.length < 5) {
-                sample.push((els[i].tagName + '.' + (els[i].className || '')).slice(0, 60));
+                sample.push((el.tagName + '.' + String(el.className || '')).slice(0, 60));
               }
             }
           }
@@ -275,14 +280,37 @@ object ChecksJs {
                     lang: de.getAttribute('lang') || '',
                     h1: d.querySelectorAll('h1').length,
                     landmarks: {main: lmMain, nav: lmNav}};
-          function lum(c) {
-            var m2 = c.match(/\d+(\.\d+)?/g);
-            if (!m2 || m2.length < 3) return null;
-            var a = [m2[0], m2[1], m2[2]].map(function(x){
-              var v = parseFloat(x) / 255;
+          function parseRgba(c) {
+            var m2 = String(c).match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\/\s]+([\d.]+))?\s*\)/i);
+            if (!m2) return null;
+            var alpha = m2[4] === undefined ? 1 : parseFloat(m2[4]);
+            if (isNaN(alpha)) alpha = 1;
+            return [parseFloat(m2[1]), parseFloat(m2[2]), parseFloat(m2[3]), alpha];
+          }
+          function blend(fg, bg) {
+            var a = fg[3], inv = 1 - a;
+            return [fg[0] * a + bg[0] * inv, fg[1] * a + bg[1] * inv, fg[2] * a + bg[2] * inv, 1];
+          }
+          function lum(rgb) {
+            var a = [rgb[0], rgb[1], rgb[2]].map(function(x){
+              var v = x / 255;
               return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
             });
             return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+          }
+          function effectiveBg(el) {
+            var layers = [], cur = el, guard = 0;
+            while (cur && cur !== d && guard++ < 40) {
+              var bg = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (bg && bg[3] > 0) {
+                layers.push(bg);
+                if (bg[3] >= 0.99) break;
+              }
+              cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+            }
+            var acc = [255, 255, 255, 1];
+            for (var li = layers.length - 1; li >= 0; li--) acc = blend(layers[li], acc);
+            return acc;
           }
           var low = 0, checked = 0;
           try {
@@ -294,11 +322,12 @@ object ChecksJs {
               var p = n.parentElement;
               if (!p) continue;
               var cs = getComputedStyle(p);
-              if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-              var fg = lum(cs.color);
-              var bg = lum(cs.backgroundColor);
-              if (bg === null) bg = 1;
-              if (fg === null) continue;
+              if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) === 0) continue;
+              var rawFg = parseRgba(cs.color);
+              if (!rawFg || rawFg[3] === 0) continue;
+              var bgRgb = effectiveBg(p);
+              var fgRgb = rawFg[3] < 0.99 ? blend(rawFg, bgRgb) : rawFg;
+              var fg = lum(fgRgb), bg = lum(bgRgb);
               checked++;
               var ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
               var size = parseFloat(cs.fontSize);

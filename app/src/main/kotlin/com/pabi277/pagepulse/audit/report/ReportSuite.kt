@@ -41,7 +41,9 @@ object ReportSuite {
     private val findingsJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private const val CONSOLE_EXAMPLE_LEN = 80
     private const val MAX_INLINE_BYTES = 2_000_000L
-    private const val MAX_INLINE_TOTAL_BYTES = 14_000_000L
+    // Budget actual base64-encoded data-URI length (+33% over raw PNG) to keep report.html <= ~12 MB.
+    private const val MAX_INLINE_TOTAL_BYTES = 12_000_000L
+    private const val DATA_URI_PREFIX_LEN = 22L
 
     /** Transport + console signals as findings (state dim, stable ids). */
     fun transportFindings(
@@ -162,9 +164,11 @@ object ReportSuite {
         for (name in names) {
             val f = File(shotsDir, name)
             val len = f.length()
-            if (!f.exists() || len > MAX_INLINE_BYTES || total + len > MAX_INLINE_TOTAL_BYTES) continue
-            total += len
+            if (!f.exists() || len > MAX_INLINE_BYTES) continue
             val b64 = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
+            val encodedLen = b64.length.toLong() + DATA_URI_PREFIX_LEN
+            if (total + encodedLen > MAX_INLINE_TOTAL_BYTES) continue
+            total += encodedLen
             out[name] = "data:image/png;base64,$b64"
         }
         return out
