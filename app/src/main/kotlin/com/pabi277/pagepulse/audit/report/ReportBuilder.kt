@@ -1,8 +1,13 @@
 package com.pabi277.pagepulse.audit.report
 
+import com.pabi277.pagepulse.audit.CommandLine
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.ScoreResult
 import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,10 +55,11 @@ data class FindingDiff(
 }
 
 /**
- * Self-contained `report.html` generator (inline CSS + one small copy
- * script — no network, no external assets). Also the plain-text
- * "Copy summary for AI" block. Pure Kotlin: unit-testable off-device.
+ * Self-contained `report.html` generator (inline CSS + optional base64
+ * screenshots + copy-for-AI buttons — zero network). Pure Kotlin:
+ * unit-testable off-device.
  */
+@Suppress("TooManyFunctions") // One function per self-contained report section
 object ReportBuilder {
 
     private const val GOOD_TOTAL = 80
@@ -61,6 +67,7 @@ object ReportBuilder {
     private const val DIM_PCT_SCALE = 10
     private const val PCT_MAX = 100
     private const val CONSOLE_LINES = 5
+    private const val MAX_SUMMARY_TERM_LINES = 20
 
     /** Findings that are new / gone vs the previous audit (null → no diff). */
     fun diff(current: List<Finding>, previous: PreviousAudit?): FindingDiff? {
@@ -69,28 +76,107 @@ object ReportBuilder {
         val added = current.filter { it.id !in previous.findingIds }
         val fixed = (previous.findingIds - currentIds).sorted()
         val kept = currentIds.intersect(previous.findingIds).size
-        return FindingDiff(
-            added = added,
-            fixed = fixed,
-            kept = kept,
-            previousScore = previous.feelScore,
-            currentScore = null,
-        )
+        return FindingDiff(added, fixed, kept, previous.feelScore, null)
+    }
+
+    /** Plain-text prompt snippet for a single finding (AI Posture A). */
+    fun findingFixPrompt(url: String, f: Finding): String = buildString {
+        append("Fix this UI issue on ").append(url)
+        f.widthDp?.let { append(" (at ").append(it).append("dp width)") }
+        append(":\n[").append(f.severity.name).append("] ")
+        append(f.id).append(" (").append(f.dim).append("): ").append(f.message)
     }
 
     /** Plain-text summary for the clipboard (and the report's <pre>). */
-    fun aiSummary(input: ReportInput): String = buildString {
+    fun aiSummary(
+        input: ReportInput,
+        pages: List<PageAuditSummary> = emptyList(),
+        brokenLinks: List<BrokenLink> = emptyList(),
+        runMode: String = "auto",
+        terminalLines: List<CommandLine> = emptyList(),
+    ): String = buildString {
         append("PagePulse audit summary\n")
+        append("Mode: ").append(modeLabel(runMode, pages.size)).append('\n')
         append("URL: ").append(input.url).append('\n')
-        input.pageTitle?.takeIf { it.isNotBlank() }?.let {
-            append("Title: ").append(it).append('\n')
-        }
+        input.pageTitle?.takeIf { it.isNotBlank() }?.let { append("Title: ").append(it).append('\n') }
         append("Date: ").append(formatDate(input.createdAtEpochMs)).append('\n')
         append(scoreLines(input))
+        if (pages.isNotEmpty()) append(pagesSummaryLines(pages))
+        if (brokenLinks.isNotEmpty()) append(brokenSummaryLines(brokenLinks))
         append(findingLines(input.findings))
         diffFor(input)?.let { d -> append(diffLines(d, input)) }
         append(transportLines(input))
+        if (terminalLines.isNotEmpty()) append(terminalSummaryLines(terminalLines))
         append("Screenshots: ").append(input.shotNames.joinToString(", ")).append('\n')
+    }
+
+    /** The full self-contained HTML document (inlineImages embeds base64 when provided). */
+    @Suppress("LongParameterList")
+    fun build(
+        input: ReportInput,
+        inlineImages: Map<String, String> = emptyMap(),
+        motionReport: MotionReport? = null,
+        pinnedNotes: List<String> = emptyList(),
+        deepHealth: DeepHealthReport? = null,
+        pages: List<PageAuditSummary> = emptyList(),
+        brokenLinks: List<BrokenLink> = emptyList(),
+        runMode: String = "auto",
+        terminalLines: List<CommandLine> = emptyList(),
+    ): String {
+        val diff = diffFor(input)
+        val shotLabels = pages.mapNotNull { p -> p.shotName?.let { it to p.path } }.toMap()
+        val showPages = pages.size > 1 || (runMode == "manual" && pages.isNotEmpty())
+        val renderedPageShots = if (showPages) pages.mapNotNull { it.shotName }.toSet() else emptySet()
+        return buildString {
+            append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+            append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+            append("<title>PagePulse report — ").append(esc(hostOf(input.url))).append("</title>")
+            append("<style>").append(CSS).append("</style></head><body>")
+            append(header(input, modeLabel(runMode, pages.size)))
+            append(scoreCard(input))
+            diff?.let { append(diffCard(it)) }
+            if (showPages) {
+                append(pagesSection(pages, inlineImages, runMode))
+            }
+            if (brokenLinks.isNotEmpty()) append(brokenLinksSection(brokenLinks))
+            deepHealth?.let { append(deepHealthSection(it)) }
+            motionReport?.let { append(motionSection(it)) }
+            if (pinnedNotes.isNotEmpty()) append(notesSection(pinnedNotes))
+            append(findingsSection(input.findings))
+            append(shotsSection(input, inlineImages, shotLabels, renderedPageShots))
+            if (terminalLines.isNotEmpty()) append(terminalSection(terminalLines))
+            append(transportSection(input.transport))
+            append(summaryCard(aiSummary(input, pages, brokenLinks, runMode, terminalLines)))
+            append(footer())
+            append("</body></html>")
+        }
+    }
+
+    private fun modeLabel(runMode: String, pageCount: Int): String = when {
+        runMode == "manual" && pageCount > 1 -> "Manual multi-screen session ($pageCount screens)"
+        runMode == "manual" -> "Manual watch session"
+        pageCount > 1 -> "Auto multi-page crawl ($pageCount pages)"
+        else -> "Single-page auto audit"
+    }
+
+    private fun pagesSummaryLines(pages: List<PageAuditSummary>): String = buildString {
+        append("\nVisited pages & screens (").append(pages.size).append("):\n")
+        for (p in pages) {
+            append("- ").append(p.path)
+            p.statusCode?.let { append(" [HTTP ").append(it).append(']') }
+            append(" · Score ").append(p.score?.toString() ?: "—")
+            append(" · ").append(p.findingCount).append(" finding(s)")
+            p.shotName?.let { append(" · shot: ").append(it) }
+            append('\n')
+        }
+    }
+
+    private fun brokenSummaryLines(links: List<BrokenLink>): String = buildString {
+        append("\nBroken links (").append(links.size).append("):\n")
+        for (l in links) {
+            append("- [").append(l.status).append("] ").append(l.targetUrl)
+                .append(" (on ").append(l.sourcePage).append(")\n")
+        }
     }
 
     private fun scoreLines(input: ReportInput): String {
@@ -98,9 +184,7 @@ object ReportBuilder {
         return buildString {
             append("Feel Score: ").append(score.total).append("/100")
             append(" (").append(dimsInline(score)).append(")\n")
-            if (score.motionGated) {
-                append("Motion gate: active (motion issues cap the score)\n")
-            }
+            if (score.motionGated) append("Motion gate: active (motion issues cap the score)\n")
         }
     }
 
@@ -123,14 +207,9 @@ object ReportBuilder {
 
     private fun diffLines(d: FindingDiff, input: ReportInput): String = buildString {
         append("\nFix-Diff vs previous audit: ")
-        append(d.previousScore ?: "?").append(" → ")
-            .append(d.currentScore ?: input.score?.total ?: "?")
-        d.scoreDelta?.let { delta ->
-            append(" (").append(if (delta >= 0) "+" else "").append(delta).append(')')
-        }
-        append('\n')
-        append("New findings: ").append(d.added.size)
-            .append(", fixed: ").append(d.fixed.size).append('\n')
+        append(d.previousScore ?: "?").append(" → ").append(d.currentScore ?: input.score?.total ?: "?")
+        d.scoreDelta?.let { delta -> append(" (").append(if (delta >= 0) "+" else "").append(delta).append(')') }
+        append('\n').append("New findings: ").append(d.added.size).append(", fixed: ").append(d.fixed.size).append('\n')
     }
 
     private fun transportLines(input: ReportInput): String {
@@ -149,41 +228,17 @@ object ReportBuilder {
         }
     }
 
-    /** Diff with the current score filled in (shared by HTML + summary). */
     private fun diffFor(input: ReportInput): FindingDiff? =
         diff(input.findings, input.previous)?.copy(currentScore = input.score?.total)
 
-    /** The full self-contained HTML document. */
-    fun build(input: ReportInput): String {
-        val diff = diffFor(input)
-        return buildString {
-            append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
-            append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-            append("<title>PagePulse report — ").append(esc(hostOf(input.url))).append("</title>")
-            append("<style>").append(CSS).append("</style></head><body>")
-            append(header(input))
-            append(scoreCard(input))
-            diff?.let { append(diffCard(it)) }
-            append(findingsSection(input.findings))
-            append(shotsSection(input))
-            append(transportSection(input.transport))
-            append(summaryCard(aiSummary(input)))
-            append(footer())
-            append("</body></html>")
-        }
-    }
-
-    // --- sections ---------------------------------------------------------
-
-    private fun header(input: ReportInput): String = buildString {
-        append("<header><div class=\"brand\">PagePulse</div>")
-        append("<h1>Audit report</h1>")
+    private fun header(input: ReportInput, modeText: String): String = buildString {
+        append("<header><div class=\"brand\">PagePulse · ").append(esc(modeText))
+            .append("</div><h1>Audit report</h1>")
         append("<div class=\"url\">").append(esc(input.url)).append("</div>")
         input.pageTitle?.takeIf { it.isNotBlank() }?.let {
             append("<div class=\"muted\">").append(esc(it)).append("</div>")
         }
-        append("<div class=\"muted\">").append(formatDate(input.createdAtEpochMs))
-        append("</div></header>")
+        append("<div class=\"muted\">").append(formatDate(input.createdAtEpochMs)).append("</div></header>")
     }
 
     private fun scoreCard(input: ReportInput): String {
@@ -195,9 +250,8 @@ object ReportBuilder {
             else -> "total low"
         }
         return buildString {
-            append("<section class=\"card\"><h2>Feel Score</h2>")
-            append("<div class=\"").append(totalClass).append("\">")
-            append(score.total).append("<span>/100</span></div>")
+            append("<section class=\"card\"><h2>Feel Score</h2><div class=\"").append(totalClass)
+            append("\">").append(score.total).append("<span>/100</span></div>")
             if (score.motionGated) {
                 append("<div class=\"gate\">Motion gate active — motion issues cap the score</div>")
             }
@@ -206,7 +260,7 @@ object ReportBuilder {
                 val pct = (value * DIM_PCT_SCALE).toInt().coerceIn(0, PCT_MAX)
                 append("<div class=\"dim\"><span>").append(esc(dim)).append("</span>")
                 append("<div class=\"bar\"><i style=\"width:").append(pct).append("%\"></i></div>")
-                append("<b>").append(String.format(Locale.US, "%.1f", value)).append("</b></div>")
+                append("<b>").append(format1(value)).append("</b></div>")
             }
             append("</div></section>")
         }
@@ -221,33 +275,84 @@ object ReportBuilder {
             delta < 0 -> "down"
             else -> "muted"
         }
-        append("<div class=\"diff-score\">")
-        append(diff.previousScore ?: "?").append(" → ").append(diff.currentScore ?: "?")
+        append("<div class=\"diff-score\">").append(diff.previousScore ?: "?")
+            .append(" → ").append(diff.currentScore ?: "?")
         delta?.let {
             append(" <span class=\"").append(deltaClass).append("\">(")
             append(if (it >= 0) "+" else "").append(it).append(")</span>")
         }
-        append("</div>")
-        append("<div class=\"diff-counts\"><span class=\"up\">+")
-        append(diff.added.size).append(" new</span> ")
-        append("<span class=\"down\">−").append(diff.fixed.size).append(" fixed</span> ")
-        append("<span class=\"muted\">").append(diff.kept).append(" unchanged</span></div>")
+        append("</div><div class=\"diff-counts\"><span class=\"up\">+").append(diff.added.size)
+            .append(" new</span> <span class=\"down\">−").append(diff.fixed.size)
+            .append(" fixed</span> <span class=\"muted\">").append(diff.kept).append(" unchanged</span></div>")
         if (diff.added.isNotEmpty()) {
             append("<ul class=\"diff-list\">")
             for (f in diff.added) {
-                append("<li class=\"added\">+ ").append(esc(f.id)).append(" — ")
-                    .append(esc(f.message)).append("</li>")
+                append("<li class=\"added\">+ ").append(esc(f.id)).append(" — ").append(esc(f.message)).append("</li>")
             }
             append("</ul>")
         }
         if (diff.fixed.isNotEmpty()) {
             append("<ul class=\"diff-list\">")
-            for (id in diff.fixed) {
-                append("<li class=\"fixed\">− ").append(esc(id)).append("</li>")
-            }
+            for (id in diff.fixed) append("<li class=\"fixed\">− ").append(esc(id)).append("</li>")
             append("</ul>")
         }
         append("</section>")
+    }
+
+    private fun motionSection(m: MotionReport): String = buildString {
+        append("<section class=\"card\"><h2>3D &amp; CSS Performance</h2><ul class=\"findings\">")
+        append("<li>3D transforms: <b>").append(m.transforms3d).append("</b> · preserve-3d: <b>")
+            .append(m.preserve3d).append("</b> · perspective: <b>").append(m.perspectiveCount)
+            .append("</b> · WebGL canvases: <b>").append(m.webglCanvases).append("</b></li>")
+        append("<li>Animations: <b>").append(m.activeAnimations).append("</b> active · GPU-safe props: <b>")
+            .append(m.compositorProps).append("</b> · layout-thrash props: <b>")
+            .append(m.layoutThrashProps).append("</b></li>")
+        m.fps?.let {
+            append("<li>Measured on device: <b>").append(it).append(" fps</b> (")
+                .append(m.droppedFrames ?: 0).append(" dropped frame(s))</li>")
+        }
+        if (m.modernCssFeatures.isNotEmpty()) {
+            append("<li>Modern CSS: ").append(esc(m.modernCssFeatures.joinToString(", "))).append("</li>")
+        }
+        append("</ul></section>")
+    }
+
+    private fun terminalSummaryLines(lines: List<CommandLine>): String = buildString {
+        val cmds = lines.count { it.isCommand }
+        val passed = lines.count { !it.isCommand && it.ok && it.text.startsWith("PASS") }
+        val failed = lines.count { !it.isCommand && !it.ok }
+        append("\nTerminal workbook ($cmds cmd, $passed pass, $failed fail):\n")
+        for (line in lines.takeLast(MAX_SUMMARY_TERM_LINES)) {
+            append(if (line.isCommand) "> " else "  ").append(line.text).append('\n')
+        }
+    }
+
+    private fun terminalSection(lines: List<CommandLine>): String = buildString {
+        val cmds = lines.count { it.isCommand }
+        val passed = lines.count { !it.isCommand && it.ok && it.text.startsWith("PASS") }
+        val failed = lines.count { !it.isCommand && !it.ok }
+        append("<section class=\"card\"><h2>Terminal workbook</h2>")
+        append("<p class=\"muted\">").append(cmds).append(" command(s) · ")
+        append("<span class=\"up\">").append(passed).append(" pass</span> · ")
+        append("<span class=\"down\">").append(failed).append(" fail</span></p>")
+        append("<div class=\"term\">")
+        for (line in lines) {
+            val cls = when {
+                !line.ok -> "term-fail"
+                !line.isCommand && line.text.startsWith("PASS") -> "term-pass"
+                line.isCommand -> "term-cmd"
+                else -> "term-out"
+            }
+            val body = if (line.isCommand) "> ${line.text}" else line.text
+            append("<div class=\"").append(cls).append("\">").append(esc(body)).append("</div>")
+        }
+        append("</div></section>")
+    }
+
+    private fun notesSection(notes: List<String>): String = buildString {
+        append("<section class=\"card\"><h2>Manual watch notes</h2><ul class=\"findings\">")
+        for (n in notes) append("<li>").append(esc(n)).append("</li>")
+        append("</ul></section>")
     }
 
     private fun findingsSection(findings: List<Finding>): String = buildString {
@@ -260,7 +365,7 @@ object ReportBuilder {
             val group = findings.filter { it.severity == severity }
             if (group.isEmpty()) continue
             append("<h3 class=\"sev-").append(severity.name.lowercase(Locale.US))
-            append("\">").append(severity.name).append(" · ").append(group.size).append("</h3>")
+                .append("\">").append(severity.name).append(" · ").append(group.size).append("</h3>")
             append("<ul class=\"findings\">")
             for (f in group) {
                 append("<li><code>").append(esc(f.id)).append("</code>")
@@ -274,12 +379,79 @@ object ReportBuilder {
         append("</section>")
     }
 
-    private fun shotsSection(input: ReportInput): String = buildString {
-        append("<section class=\"card\"><h2>Screenshots</h2><div class=\"shots\">")
-        for (name in input.shotNames) {
-            append("<figure><img src=\"").append(esc(name))
-            append("\" alt=\"Screenshot ").append(esc(name))
-            append("\" loading=\"lazy\"><figcaption>").append(esc(name)).append("</figcaption></figure>")
+    private fun pagesSection(
+        pages: List<PageAuditSummary>,
+        inlineImages: Map<String, String>,
+        runMode: String,
+    ): String = buildString {
+        val heading = if (runMode == "manual") "Visited screens" else "Crawled pages"
+        val seenShots = mutableSetOf<String>()
+        append("<section class=\"card\"><h2>").append(heading).append(" (").append(pages.size)
+            .append(")</h2><div class=\"shots\">")
+        for (p in pages) {
+            append("<figure>")
+            p.shotName?.let { shot ->
+                if (seenShots.add(shot)) {
+                    val src = inlineImages[shot] ?: shot
+                    append("<img src=\"").append(esc(src))
+                        .append("\" alt=\"").append(esc(p.path)).append("\" loading=\"lazy\">")
+                }
+            }
+            append("<figcaption><strong>").append(esc(p.path)).append("</strong><br>")
+                .append("Score ").append(p.score?.toString() ?: "—")
+                .append(" · ").append(p.findingCount).append(" finding(s)")
+            p.statusCode?.let { append(" · HTTP ").append(it) }
+            append("</figcaption></figure>")
+        }
+        append("</div></section>")
+    }
+
+    private fun brokenLinksSection(links: List<BrokenLink>): String = buildString {
+        append("<section class=\"card\"><h2>Broken links (").append(links.size).append(")</h2><ul class=\"findings\">")
+        for (l in links) {
+            append("<li><span class=\"pill error\">").append(esc(l.status)).append("</span> ")
+                .append(esc(l.targetUrl)).append(" <span class=\"muted\">on ").append(esc(l.sourcePage))
+                .append("</span></li>")
+        }
+        append("</ul></section>")
+    }
+
+    private fun deepHealthSection(d: DeepHealthReport): String = buildString {
+        append("<section class=\"card\"><h2>Web Vitals, SEO &amp; Contrast</h2>")
+        append("<p>TTFB <strong>").append(d.ttfbMs).append(" ms</strong> · LCP ")
+        append(d.lcpMs).append(" ms · CLS ").append(d.cls).append(" · DOM ").append(d.domNodes).append("</p>")
+        append("<p>Broken images: ").append(d.brokenImages).append(" · Missing alt: ").append(d.missingAlt)
+        append(" · Low contrast: ").append(d.lowContrastCount)
+        append(" · Sticky header: ").append(d.stickyHeaderPct).append("%</p></section>")
+    }
+
+    private fun shotsSection(
+        input: ReportInput,
+        inlineImages: Map<String, String>,
+        shotLabels: Map<String, String>,
+        alreadyShownShots: Set<String> = emptySet(),
+    ): String = buildString {
+        val remaining = input.shotNames.filterNot { it in alreadyShownShots }
+        if (alreadyShownShots.isNotEmpty() && remaining.isEmpty()) {
+            append("<section class=\"card\"><h2>Screenshots (").append(input.shotNames.size).append(")</h2>")
+            append("<p class=\"muted\">All ").append(input.shotNames.size)
+                .append(" screenshot(s) are embedded in the section above: ")
+                .append(esc(input.shotNames.joinToString(", "))).append(".</p></section>")
+            return@buildString
+        }
+        val heading = if (alreadyShownShots.isNotEmpty()) {
+            "Additional screenshots (${remaining.size})"
+        } else {
+            "Screenshots (${remaining.size})"
+        }
+        append("<section class=\"card\"><h2>").append(heading).append("</h2><div class=\"shots\">")
+        for (name in remaining) {
+            val src = inlineImages[name] ?: name
+            val route = shotLabels[name]
+            val caption = if (route != null) "$route ($name)" else name
+            append("<figure><img src=\"").append(esc(src))
+                .append("\" alt=\"Screenshot ").append(esc(caption))
+                .append("\" loading=\"lazy\"><figcaption>").append(esc(caption)).append("</figcaption></figure>")
         }
         append("</div></section>")
     }
@@ -317,15 +489,12 @@ object ReportBuilder {
         append("b.addEventListener('click',function(){var t=document.getElementById('pp-ai').textContent;")
         append("if(navigator.clipboard&&navigator.clipboard.writeText){")
         append("navigator.clipboard.writeText(t).then(ok,function(){fallback(t);});}")
-        append("else{fallback(t);}});})();</script>")
-        append("</section>")
+        append("else{fallback(t);}});})();</script></section>")
     }
 
     private fun footer(): String =
         "<footer>Generated by PagePulse · <code>findings.json</code> and " +
             "<code>score-card.png</code> sit next to this report</footer>"
-
-    // --- helpers ----------------------------------------------------------
 
     private val CSS = """
         :root{--bg:#0B1220;--card:#111A2A;--ink:#E2E8F0;--muted:#94A3B8;
@@ -366,11 +535,16 @@ object ReportBuilder {
         .shots figure{margin:0}
         .shots img{width:100%;border-radius:10px;border:1px solid #1E2A3F;display:block}
         .shots figcaption{font-size:11px;color:var(--muted);margin-top:4px;text-align:center}
+        .term{background:#0B1220;border:1px solid #1E2A3F;border-radius:10px;padding:12px;
+        font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap;
+        word-break:break-word;display:grid;gap:4px;max-height:360px;overflow:auto}
+        .term-cmd{color:var(--brand);font-weight:700}
+        .term-pass{color:var(--ok)}.term-fail{color:var(--error)}.term-out{color:var(--ink)}
         pre{background:#0B1220;border:1px solid #1E2A3F;border-radius:10px;padding:12px;
         overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
         button{background:var(--brand);color:#04211F;border:0;border-radius:12px;
-        padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer}
-        button{transition:transform 150ms ease, filter 150ms ease}
+        padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer;
+        transition:transform 150ms ease, filter 150ms ease}
         button:hover{filter:brightness(1.08)}
         button:active{transform:scale(0.98)}
         footer{color:var(--muted);font-size:12px;text-align:center}

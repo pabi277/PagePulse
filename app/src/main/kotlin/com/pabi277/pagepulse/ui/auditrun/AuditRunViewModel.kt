@@ -1,14 +1,22 @@
 package com.pabi277.pagepulse.ui.auditrun
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pabi277.pagepulse.audit.AuditEngine
 import com.pabi277.pagepulse.audit.AuditRunState
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.RunMode
+import com.pabi277.pagepulse.audit.ShotRecord
+import com.pabi277.pagepulse.audit.capture.WebViewCapture
+import com.pabi277.pagepulse.audit.crawl.CrawlMode
 import com.pabi277.pagepulse.data.AuditIndex
 import com.pabi277.pagepulse.data.AuditRecord
+import com.pabi277.pagepulse.data.SettingsStore
 import com.pabi277.pagepulse.ui.share.ShareUtils
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -22,19 +30,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * One ViewModel per audit run (AppRoot keys it with a run sequence, so a
- * re-run always gets a fresh engine). Finished/Cancelled are one-shot
- * navigation events.
+ * One ViewModel per audit/inspector session (AppRoot keys it by runSeq).
+ * Wires user preferences, clipboard copy, screenshot Gallery save/share,
+ * and multi-page crawl launches into [AuditEngine].
  */
 class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
 
     private val index = AuditIndex(File(app.filesDir, "audits"))
+    private val settingsStore = SettingsStore(app)
 
     private val _state = MutableStateFlow(AuditRunState())
     val state: StateFlow<AuditRunState> = _state.asStateFlow()
 
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 4)
     val events: SharedFlow<Event> = _events.asSharedFlow()
+
+    private val _consoleOpenSeq = MutableStateFlow(0)
+    val consoleOpenSeq: StateFlow<Int> = _consoleOpenSeq.asStateFlow()
+
+    private val _galleryOpenSeq = MutableStateFlow(0)
+    val galleryOpenSeq: StateFlow<Int> = _galleryOpenSeq.asStateFlow()
 
     val engine = AuditEngine(
         scope = viewModelScope,
@@ -47,14 +62,23 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        val prefs = settingsStore.load()
+        engine.configure(
+            widths = prefs.selectedWidths,
+            timeoutSeconds = prefs.loadTimeoutSeconds,
+            desktopUa = prefs.desktopUserAgent,
+            inlineBase64Shots = prefs.inlineBase64Shots,
+        )
+        engine.onCopyText = { text -> copyToClipboard(text) }
+        engine.onOpenConsoleTab = { _consoleOpenSeq.value += 1 }
+        engine.onOpenGallery = { _galleryOpenSeq.value += 1 }
+        engine.onReportUpdated = { s -> persist(s) }
         viewModelScope.launch {
             var announced = false
             _state.collect { s ->
                 if (announced) return@collect
                 when (s.phase) {
                     Phase.DONE -> {
-                        // Stay on the DONE screen (score + report actions);
-                        // the user backs out when ready.
                         announced = true
                         persist(s)
                     }
@@ -68,19 +92,44 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun start(url: String, mode: RunMode) = engine.start(url, mode)
+    fun start(
+        url: String,
+        mode: RunMode,
+        crawlMode: CrawlMode = CrawlMode.SINGLE,
+        customUrls: List<String> = emptyList(),
+    ) = engine.start(url, mode, crawlMode, customUrls)
 
     fun cancel() = engine.cancel()
 
     fun finishManual() = engine.finishManual()
 
-    /** Open the generated report.html in a browser. */
+    fun saveShotToGallery(shot: ShotRecord) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                WebViewCapture.saveToGallery(app, File(shot.path), "pagepulse-${shot.name}")
+            }
+            val msg = if (ok) "Saved to Pictures/PagePulse" else "Could not save screenshot"
+            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun shareShot(shot: ShotRecord) {
+        ShareUtils.shareImage(getApplication(), File(shot.path))
+    }
+
+    fun copyToClipboard(text: String) {
+        val app = getApplication<Application>()
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("PagePulse", text))
+        Toast.makeText(app, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+
     fun openReport(): Boolean {
         val id = _state.value.auditId ?: return false
         return ShareUtils.openAuditReport(getApplication(), id)
     }
 
-    /** Share the report ZIP via the system share sheet. */
     fun shareReport(): Boolean {
         val id = _state.value.auditId ?: return false
         return ShareUtils.shareAuditZip(getApplication(), id)
@@ -91,7 +140,6 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 
-    /** Provisional history row; phase 4 replaces counts with real findings. */
     private fun persist(s: AuditRunState) {
         val id = s.auditId ?: return
         val findingCount = s.findings.size + s.transcript.count { !it.ok }
@@ -104,7 +152,7 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
                         createdAtEpochMs = System.currentTimeMillis(),
                         feelScore = s.score,
                         findingCount = findingCount,
-                        title = null,
+                        title = s.pageTitle,
                     ),
                 )
             }

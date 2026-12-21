@@ -22,6 +22,12 @@
 - 2026-12-20 — In-app AI? — **Option A: AI-ready report only, no in-app AI** (B/on-device only via a new recorded DECIDE-ONCE)
 - 2026-12-20 — Manual exploration mode (watch-while-you-browse)? — **Yes, in v1**
 - 2026-12-20 — Direction? — **Feel Score + Fix-Diff north star; agent-as-tester walkthrough as mechanism; Mika UX patterns as STUDY reference** (owner: "i will build it")
+- 2026-12-21 — Phase 0-D UI reference approval? — **Approved reconciled to shipped v0.1.0; tokens frozen in `docs/UI-REFERENCE.md`** (any later design change = GATE)
+- 2026-12-21 — Report / Fix-Diff / About surface? — **Keep external HTML (`report.html` + `score-card.png` + `report.zip`) for v1**; in-app screens deferred to backlog
+- 2026-12-21 — Icons & launcher token parity? — **Freeze Material Icons Core** in-app (no Lucide Compose dep) and **leave `#0B6BCB` launcher icon placeholder unchanged for now**
+- 2026-12-21 — Reference bugs & app polish? — **Update `design/reference/` now** (typos, dark icons, missing shipped states) and **queue app-side 200% font history-row reflow + semantic `ScoreChip` colors** for follow-up UI polish
+- 2026-12-21 — Full inspector upgrade (supersedes 0-D deferral of Report/Fix-Diff/About/launcher)? — **Approved all together** (`"Okay write all the features that i and you suggest together"`): persistent WebView, full-screen bottom-up sheet, deterministic offline `>_` Terminal (AI Posture A — no `eval`, no LLM key), Console tab, 3D/CSS/FPS inspector, Desktop viewport mode (`360/390/430/480/768/1280/1440/1920`, Landscape, Desktop UA), in-app Report/Fix-Diff viewer + base64 `report.html`, Settings screen, 200% font reflow, semantic `ScoreChip` colors, `#00A99D` launcher mark. `website/` remains parked.
+- 2026-12-21 — Cleartext `http://` dev server toggle? — **Deferred**; `scripts/security-scan.sh:40` blocks `usesCleartextTraffic="true"` in `app/src/main/AndroidManifest.xml`, so Settings documents Android's cleartext restriction honestly instead of weakening transport security.
 
 ## Law waivers (owner-approved exceptions to this repo's `rule.md`)
 
@@ -52,4 +58,4 @@
 - Official Play title → AppFlow `APP_LIST.md` only when confirmed
 - Support contact email for README/store listing
 - BYO-key / on-device AI — closed for v1 (posture A); reopening needs a new DECIDE-ONCE
-- Design direction after 0-D approval — any change = GATE
+- Design direction **frozen 2026-12-21** (`docs/UI-REFERENCE.md`) — any later change = GATE

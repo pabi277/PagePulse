@@ -20,4 +20,8 @@ class ScheduleStore(context: Context) {
     fun clear(auditId: String) {
         prefs.edit().remove(auditId).apply()
     }
+
+    /** Snapshot of all active schedules (auditId → next run epoch ms). */
+    fun allScheduled(): Map<String, Long> =
+        prefs.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap()
 }
