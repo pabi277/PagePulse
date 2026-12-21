@@ -66,6 +66,7 @@ sealed interface ParsedCommand {
     data class Invalid(val reason: String) : ParsedCommand
 }
 
+@Suppress("TooManyFunctions") // One small parser function per allowlisted DSL verb
 object CommandRunner {
 
     private const val MIN_WIDTH = 280

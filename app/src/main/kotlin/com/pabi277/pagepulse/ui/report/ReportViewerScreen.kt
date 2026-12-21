@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // Cohesive report cards: ring/diff/vitals/pages/links/shots/notes/findings
+
 package com.pabi277.pagepulse.ui.report
 
 import android.graphics.BitmapFactory

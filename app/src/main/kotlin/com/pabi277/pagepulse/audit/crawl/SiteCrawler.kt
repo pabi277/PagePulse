@@ -7,6 +7,7 @@ import java.net.URI
 import kotlinx.serialization.Serializable
 
 /** Crawl strategy chosen on Home or via `crawl [n]` in Terminal. */
+@Suppress("MagicNumber")
 enum class CrawlMode(val label: String, val maxPages: Int, val maxDepth: Int) {
     SINGLE("Single", 1, 0),
     SMART("Smart 8", 8, 2),
@@ -221,7 +222,7 @@ object SiteCrawler {
             add(
                 Finding(
                     id = "seo-missing-h1-pages",
-                    dim = Score.DIM_TYPO,
+                    dim = Score.DIM_TYPOGRAPHY,
                     severity = Severity.WARN,
                     message = "$missingH1 of ${pages.size} audited page(s) are missing an <h1> heading",
                 ),

@@ -186,7 +186,7 @@ object DeepAuditJs {
                 "${r.brokenImages} broken image(s) (naturalWidth = 0)", widthDp))
         }
         if (r.missingAlt > 0) {
-            add(Finding("img-missing-alt", Score.DIM_TYPO, Severity.WARN,
+            add(Finding("img-missing-alt", Score.DIM_TYPOGRAPHY, Severity.WARN,
                 "${r.missingAlt} image(s) missing alt text", widthDp))
         }
         if (r.oversizedImages > 0) {
@@ -205,7 +205,7 @@ object DeepAuditJs {
                 "${r.missingFormLabels} form field(s) missing associated label"))
         }
         if (r.headingSkips > 0) {
-            add(Finding("a11y-heading-skip", Score.DIM_TYPO, Severity.INFO,
+            add(Finding("a11y-heading-skip", Score.DIM_TYPOGRAPHY, Severity.INFO,
                 "${r.headingSkips} skipped heading level(s) (e.g. H1→H3)"))
         }
         if (r.stickyHeaderPct >= STICKY_WARN_PCT) {
