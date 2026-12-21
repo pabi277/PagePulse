@@ -72,7 +72,7 @@ import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.ui.theme.Motion
 import kotlinx.coroutines.launch
 
-private const val PEEK_HEIGHT_DONE_DP = 144
+private const val PEEK_HEIGHT_DONE_DP = 192
 private const val PEEK_HEIGHT_DEFAULT_DP = 92
 
 /**
@@ -436,24 +436,21 @@ private fun PeekSummaryBar(
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)) {
         PeekHeaderRow(state = state, onOpenTerminal = onOpenTerminal, onFinishManual = onFinishManual)
         if (state.phase == Phase.DONE && state.reportReady) {
-            val compactPad = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-            Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onOpenReport,
-                    contentPadding = compactPad,
                     modifier = Modifier.weight(1f),
-                ) { Text("Open", maxLines = 1) }
-                OutlinedButton(
-                    onClick = onSaveReport,
-                    contentPadding = compactPad,
-                    modifier = Modifier.weight(1f),
-                ) { Text("Save ZIP", maxLines = 1) }
+                ) { Text("Open report", maxLines = 1) }
                 Button(
                     onClick = onShareReport,
-                    contentPadding = compactPad,
                     modifier = Modifier.weight(1f),
-                ) { Text("Share", maxLines = 1) }
+                ) { Text("Share report", maxLines = 1) }
             }
+            OutlinedButton(
+                onClick = onSaveReport,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) { Text("Save ZIP to Downloads", maxLines = 1) }
         } else {
             Spacer(Modifier.height(4.dp))
         }
