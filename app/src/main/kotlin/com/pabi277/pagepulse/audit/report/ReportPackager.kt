@@ -16,7 +16,7 @@ object ReportPackager {
 
     const val ZIP_NAME = "report.zip"
 
-    /** Packages `<auditDir>/shots/*` into `<auditDir>/report.zip`. */
+    /** Packages every file in the audit shots folder into report.zip. */
     fun packageAudit(auditDir: File): File? {
         val shots = File(auditDir, "shots")
         if (!shots.isDirectory) return null
