@@ -86,12 +86,20 @@ object ReportBuilder {
     }
 
     /** Plain-text summary for the clipboard (and the report's <pre>). */
-    fun aiSummary(input: ReportInput): String = buildString {
+    fun aiSummary(
+        input: ReportInput,
+        pages: List<PageAuditSummary> = emptyList(),
+        brokenLinks: List<BrokenLink> = emptyList(),
+        runMode: String = "auto",
+    ): String = buildString {
         append("PagePulse audit summary\n")
+        append("Mode: ").append(modeLabel(runMode, pages.size)).append('\n')
         append("URL: ").append(input.url).append('\n')
         input.pageTitle?.takeIf { it.isNotBlank() }?.let { append("Title: ").append(it).append('\n') }
         append("Date: ").append(formatDate(input.createdAtEpochMs)).append('\n')
         append(scoreLines(input))
+        if (pages.isNotEmpty()) append(pagesSummaryLines(pages))
+        if (brokenLinks.isNotEmpty()) append(brokenSummaryLines(brokenLinks))
         append(findingLines(input.findings))
         diffFor(input)?.let { d -> append(diffLines(d, input)) }
         append(transportLines(input))
@@ -108,27 +116,58 @@ object ReportBuilder {
         deepHealth: DeepHealthReport? = null,
         pages: List<PageAuditSummary> = emptyList(),
         brokenLinks: List<BrokenLink> = emptyList(),
+        runMode: String = "auto",
     ): String {
         val diff = diffFor(input)
+        val shotLabels = pages.mapNotNull { p -> p.shotName?.let { it to p.path } }.toMap()
         return buildString {
             append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
             append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
             append("<title>PagePulse report — ").append(esc(hostOf(input.url))).append("</title>")
             append("<style>").append(CSS).append("</style></head><body>")
-            append(header(input))
+            append(header(input, modeLabel(runMode, pages.size)))
             append(scoreCard(input))
             diff?.let { append(diffCard(it)) }
-            if (pages.size > 1) append(pagesSection(pages))
+            if (pages.size > 1 || (runMode == "manual" && pages.isNotEmpty())) {
+                append(pagesSection(pages, inlineImages, runMode))
+            }
             if (brokenLinks.isNotEmpty()) append(brokenLinksSection(brokenLinks))
             deepHealth?.let { append(deepHealthSection(it)) }
             motionReport?.let { append(motionSection(it)) }
             if (pinnedNotes.isNotEmpty()) append(notesSection(pinnedNotes))
             append(findingsSection(input.findings))
-            append(shotsSection(input, inlineImages))
+            append(shotsSection(input, inlineImages, shotLabels))
             append(transportSection(input.transport))
-            append(summaryCard(aiSummary(input)))
+            append(summaryCard(aiSummary(input, pages, brokenLinks, runMode)))
             append(footer())
             append("</body></html>")
+        }
+    }
+
+    private fun modeLabel(runMode: String, pageCount: Int): String = when {
+        runMode == "manual" && pageCount > 1 -> "Manual multi-screen session ($pageCount screens)"
+        runMode == "manual" -> "Manual watch session"
+        pageCount > 1 -> "Auto multi-page crawl ($pageCount pages)"
+        else -> "Single-page auto audit"
+    }
+
+    private fun pagesSummaryLines(pages: List<PageAuditSummary>): String = buildString {
+        append("\nVisited pages & screens (").append(pages.size).append("):\n")
+        for (p in pages) {
+            append("- ").append(p.path)
+            p.statusCode?.let { append(" [HTTP ").append(it).append(']') }
+            append(" · Score ").append(p.score?.toString() ?: "—")
+            append(" · ").append(p.findingCount).append(" finding(s)")
+            p.shotName?.let { append(" · shot: ").append(it) }
+            append('\n')
+        }
+    }
+
+    private fun brokenSummaryLines(links: List<BrokenLink>): String = buildString {
+        append("\nBroken links (").append(links.size).append("):\n")
+        for (l in links) {
+            append("- [").append(l.status).append("] ").append(l.targetUrl)
+                .append(" (on ").append(l.sourcePage).append(")\n")
         }
     }
 
@@ -184,8 +223,9 @@ object ReportBuilder {
     private fun diffFor(input: ReportInput): FindingDiff? =
         diff(input.findings, input.previous)?.copy(currentScore = input.score?.total)
 
-    private fun header(input: ReportInput): String = buildString {
-        append("<header><div class=\"brand\">PagePulse</div><h1>Audit report</h1>")
+    private fun header(input: ReportInput, modeText: String): String = buildString {
+        append("<header><div class=\"brand\">PagePulse · ").append(esc(modeText))
+            .append("</div><h1>Audit report</h1>")
         append("<div class=\"url\">").append(esc(input.url)).append("</div>")
         input.pageTitle?.takeIf { it.isNotBlank() }?.let {
             append("<div class=\"muted\">").append(esc(it)).append("</div>")
@@ -299,16 +339,28 @@ object ReportBuilder {
         append("</section>")
     }
 
-    private fun pagesSection(pages: List<PageAuditSummary>): String = buildString {
-        append("<section class=\"card\"><h2>Crawled pages (").append(pages.size).append(")</h2><ul class=\"findings\">")
+    private fun pagesSection(
+        pages: List<PageAuditSummary>,
+        inlineImages: Map<String, String>,
+        runMode: String,
+    ): String = buildString {
+        val heading = if (runMode == "manual") "Visited screens" else "Crawled pages"
+        append("<section class=\"card\"><h2>").append(heading).append(" (").append(pages.size)
+            .append(")</h2><div class=\"shots\">")
         for (p in pages) {
-            append("<li><strong>").append(esc(p.path)).append("</strong> — Score ")
-                .append(p.score?.toString() ?: "—").append(" · ")
-                .append(p.findingCount).append(" finding(s)")
+            append("<figure>")
+            p.shotName?.let { shot ->
+                val src = inlineImages[shot] ?: shot
+                append("<img src=\"").append(esc(src))
+                    .append("\" alt=\"").append(esc(p.path)).append("\" loading=\"lazy\">")
+            }
+            append("<figcaption><strong>").append(esc(p.path)).append("</strong><br>")
+                .append("Score ").append(p.score?.toString() ?: "—")
+                .append(" · ").append(p.findingCount).append(" finding(s)")
             p.statusCode?.let { append(" · HTTP ").append(it) }
-            append("</li>")
+            append("</figcaption></figure>")
         }
-        append("</ul></section>")
+        append("</div></section>")
     }
 
     private fun brokenLinksSection(links: List<BrokenLink>): String = buildString {
@@ -330,13 +382,20 @@ object ReportBuilder {
         append(" · Sticky header: ").append(d.stickyHeaderPct).append("%</p></section>")
     }
 
-    private fun shotsSection(input: ReportInput, inlineImages: Map<String, String>): String = buildString {
-        append("<section class=\"card\"><h2>Screenshots</h2><div class=\"shots\">")
+    private fun shotsSection(
+        input: ReportInput,
+        inlineImages: Map<String, String>,
+        shotLabels: Map<String, String>,
+    ): String = buildString {
+        append("<section class=\"card\"><h2>Screenshots (").append(input.shotNames.size)
+            .append(")</h2><div class=\"shots\">")
         for (name in input.shotNames) {
             val src = inlineImages[name] ?: name
+            val route = shotLabels[name]
+            val caption = if (route != null) "$route ($name)" else name
             append("<figure><img src=\"").append(esc(src))
-                .append("\" alt=\"Screenshot ").append(esc(name))
-                .append("\" loading=\"lazy\"><figcaption>").append(esc(name)).append("</figcaption></figure>")
+                .append("\" alt=\"Screenshot ").append(esc(caption))
+                .append("\" loading=\"lazy\"><figcaption>").append(esc(caption)).append("</figcaption></figure>")
         }
         append("</div></section>")
     }

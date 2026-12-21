@@ -460,8 +460,10 @@ private fun peekMetaLine(state: AuditRunState): String {
     val crawlBit = if (state.crawlTotal > 1) " · p${state.crawlCurrent}/${state.crawlTotal}" else ""
     return when (state.phase) {
         Phase.MANUAL -> {
+            val sCount = state.crawledPages.size
+            val sWord = if (sCount == 1) "screen" else "screens"
             val tWord = if (state.manualTapCount == 1) "tap" else "taps"
-            "${state.manualTapCount} $tWord recorded · swipe up for tools"
+            "$sCount $sWord · ${state.manualTapCount} $tWord · swipe up for tools"
         }
         else -> "$fCount $fWord$crawlBit$consoleBit · swipe up for sheet"
     }

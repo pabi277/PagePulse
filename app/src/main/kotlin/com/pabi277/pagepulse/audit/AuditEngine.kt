@@ -62,6 +62,9 @@ class AuditEngine(
         private const val DEFAULT_TIMEOUT_MS = 30_000L
         private const val SETTLE_MS = 500L
         private const val STEP_SETTLE_MS = 300L
+        private const val HASH_SETTLE_MS = 550L
+        private const val MANUAL_NAV_SETTLE_MS = 650L
+        private const val MAX_SESSION_PAGES = 25
         private const val PREVIEW_HEIGHT_DP = 640
         private const val SCROLL_THRESHOLD_PX = 48
         private const val TEXT_ZOOM_PERCENT = 200
@@ -112,6 +115,11 @@ class AuditEngine(
     private var deepHealth: DeepHealthReport? = null
     private var sitemapUrls: List<String> = emptyList()
     private var robotsDisallowed: List<String> = emptyList()
+    private var currentShotsDir: File? = null
+    private val sessionPages = mutableListOf<PageAuditSummary>()
+    private val capturedPageKeys = LinkedHashSet<String>()
+    private var pendingManualNavUrl: String? = null
+    private var manualCaptureActive: Boolean = false
 
     var onCopyText: ((String) -> Unit)? = null
     var onOpenConsoleTab: (() -> Unit)? = null
@@ -267,13 +275,17 @@ class AuditEngine(
 
     private fun persistentClient(): WebViewClient = object : WebViewClient() {
         override fun onPageFinished(view: WebView?, finishedUrl: String?) {
-            if (finishedUrl != null && requestedUrl != null && !sameTarget(requestedUrl!!, finishedUrl)) {
+            val isManual = state.phase == Phase.MANUAL
+            if (!isManual && finishedUrl != null && requestedUrl != null && !sameTarget(requestedUrl!!, finishedUrl)) {
                 redirectedTo = finishedUrl
             }
             view?.let {
                 injectManualObserver(it)
                 state = state.copy(pageTitle = it.title, canGoBackInPage = it.canGoBack())
                 onUpdate(state)
+            }
+            if (isManual && !finishedUrl.isNullOrBlank()) {
+                queueManualPageCapture(finishedUrl)
             }
             loadWaiter?.let { if (it.isActive) it.complete(Unit) }
         }
@@ -325,6 +337,11 @@ class AuditEngine(
         deepHealth = null
         sitemapUrls = emptyList()
         robotsDisallowed = emptyList()
+        currentShotsDir = null
+        sessionPages.clear()
+        capturedPageKeys.clear()
+        pendingManualNavUrl = null
+        manualCaptureActive = false
         lastManualScrollY = 0
         val startWidth = configuredWidths.firstOrNull()?.dp ?: Width.W360.dp
         val startDesktop = Width.isDesktopWidth(startWidth)
@@ -355,26 +372,29 @@ class AuditEngine(
         val wv = webView ?: return
         val auditId = "a" + System.currentTimeMillis()
         val shotsDir = File(storageRoot, "$auditId/shots").apply { mkdirs() }
+        currentShotsDir = shotsDir
         state = state.copy(auditId = auditId)
         try {
             push(TranscriptEntry(elapsed(), "load", note = url))
             val firstWidth = configuredWidths.firstOrNull() ?: Width.W360
             loadAndSettle(wv, url, firstWidth)
             push(observeOverflow())
-            if (mode == RunMode.MANUAL) runManualLoop(wv) else runWalker(wv)
-            EngineOps.evalJs(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
-            delay(STEP_SETTLE_MS)
-            textZoomPass(wv)
-            inspectDeepHealth(wv, firstWidth.dp)
-            captureAllWidths(wv, url, shotsDir)
-            val homeSummary = buildPageSummary(url, 0, wv.title)
-            val crawled = mutableListOf(homeSummary)
             val broken = mutableListOf<BrokenLink>()
-            if (crawlMode != CrawlMode.SINGLE && mode == RunMode.SCRIPTED) {
-                runMultiPageCrawl(wv, url, crawlMode, customUrls, crawled, broken)
+            if (mode == RunMode.MANUAL) {
+                runManualSession(wv, url, shotsDir, firstWidth.dp)
+            } else {
+                runAutoSession(wv, url, crawlMode, customUrls, shotsDir, firstWidth.dp, broken)
             }
-            val finalSiteScore = SiteCrawler.siteScore(crawled, null)
-            finalizeScore(shotsDir, wv.title, crawled, broken, finalSiteScore)
+            val finalPages = sessionPages.toList()
+            val finalSiteScore = SiteCrawler.siteScore(finalPages, null)
+            finalizeScore(
+                shotsDir = shotsDir,
+                pageTitle = wv.title,
+                pages = finalPages,
+                brokenLinks = broken,
+                siteScoreOverride = finalSiteScore,
+                runMode = if (mode == RunMode.MANUAL) "manual" else "auto",
+            )
             setPhase(Phase.DONE)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -384,12 +404,47 @@ class AuditEngine(
     }
 
     @Suppress("LongParameterList")
+    private suspend fun runAutoSession(
+        wv: WebView,
+        url: String,
+        crawlMode: CrawlMode,
+        customUrls: List<String>,
+        shotsDir: File,
+        firstWidthDp: Int,
+        broken: MutableList<BrokenLink>,
+    ) {
+        runWalker(wv)
+        EngineOps.evalJs(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
+        delay(STEP_SETTLE_MS)
+        textZoomPass(wv)
+        inspectDeepHealth(wv, firstWidthDp)
+        captureAllWidths(wv, url, shotsDir)
+        val homeShot = "w${firstWidthDp}.png"
+        capturedPageKeys.add(SiteCrawler.pageVisitKey(url))
+        sessionPages += buildPageSummary(url, 0, wv.title, shotName = homeShot, source = "auto")
+        state = state.copy(crawledPages = sessionPages.toList())
+        onUpdate(state)
+        if (crawlMode != CrawlMode.SINGLE) {
+            runMultiPageCrawl(wv, url, crawlMode, customUrls, shotsDir, broken)
+        }
+    }
+
+    private suspend fun runManualSession(wv: WebView, startUrl: String, shotsDir: File, widthDp: Int) {
+        inspectMotion3d(wv, measureFps = false)
+        captureManualScreenIfNew(wv, startUrl, shotsDir, widthDp)
+        runManualLoop(wv, shotsDir)
+        val finalUrl = wv.url?.takeIf { it.isNotBlank() } ?: startUrl
+        captureManualScreenIfNew(wv, finalUrl, shotsDir, state.widthDp)
+        SiteCrawler.crossPageFindings(sessionPages, emptyList()).forEach { addFinding(it) }
+    }
+
+    @Suppress("LongParameterList")
     private suspend fun runMultiPageCrawl(
         wv: WebView,
         startUrl: String,
         crawlMode: CrawlMode,
         customUrls: List<String>,
-        crawled: MutableList<PageAuditSummary>,
+        shotsDir: File,
         broken: MutableList<BrokenLink>,
     ) {
         push(TranscriptEntry(elapsed(), "discover", note = "checking robots.txt / sitemap.xml"))
@@ -398,11 +453,11 @@ class AuditEngine(
         sitemapUrls = smUrls
         val combined = (smUrls + deepHealth?.internalLinks.orEmpty()).distinct()
         val targets = SiteCrawler.selectTargets(startUrl, combined, robotsDisallowed, crawlMode, customUrls)
+            .take(MAX_SESSION_PAGES)
         state = state.copy(discoveredRoutes = targets, crawlTotal = targets.size)
         onUpdate(state)
-        // Quick HTTP probe on discovered internal links.
         deepHealth?.internalLinks?.let { links ->
-            broken += SiteFetcher.checkLinks(pathOf(startUrl), links)
+            broken += SiteFetcher.checkLinks(SiteCrawler.pageLabel(startUrl, startUrl), links)
             state = state.copy(brokenLinks = broken.toList())
             onUpdate(state)
         }
@@ -415,30 +470,84 @@ class AuditEngine(
             httpError = null
             val beforeIds = widthFindings.keys.toSet()
             loadAndSettle(wv, nextUrl, Width.W390)
-            runChecks(wv, Width.W390)
-            val pageDeep = inspectDeepHealth(wv, Width.W390.dp)
-            val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
-            crawled += buildPageSummary(nextUrl, 1, wv.title, pageDeep, pageSpecific)
-            state = state.copy(crawledPages = crawled.toList())
-            onUpdate(state)
+            captureAndRecordPage(wv, nextUrl, shotsDir, Width.W390, pageNum, "auto", 1, beforeIds)
         }
-        SiteCrawler.crossPageFindings(crawled, broken).forEach { addFinding(it) }
+        SiteCrawler.crossPageFindings(sessionPages, broken).forEach { addFinding(it) }
     }
 
-    private suspend fun runManualLoop(wv: WebView) {
+    private suspend fun runManualLoop(wv: WebView, shotsDir: File) {
         injectManualObserver(wv)
         setPhase(Phase.MANUAL)
         pollJob = scope.launch {
             while (isActive && state.phase == Phase.MANUAL) {
                 delay(MANUAL_POLL_MS)
                 drainManualQueue(wv)
+                val pending = pendingManualNavUrl
+                if (pending != null && !manualCaptureActive) {
+                    pendingManualNavUrl = null
+                    manualCaptureActive = true
+                    try {
+                        delay(MANUAL_NAV_SETTLE_MS)
+                        captureManualScreenIfNew(wv, pending, shotsDir, state.widthDp)
+                    } finally {
+                        manualCaptureActive = false
+                    }
+                }
             }
         }
         manualFinish = CompletableDeferred()
         manualFinish?.await()
         manualFinish = null
         pollJob?.cancel()
-        push(TranscriptEntry(elapsed(), "manual-finish", note = "user ended exploration"))
+        push(TranscriptEntry(elapsed(), "manual-finish", note = "${sessionPages.size} screen(s) recorded"))
+    }
+
+    private fun queueManualPageCapture(url: String) {
+        if (sessionPages.size >= MAX_SESSION_PAGES) return
+        val key = SiteCrawler.pageVisitKey(url)
+        if (key in capturedPageKeys) return
+        pendingManualNavUrl = url
+    }
+
+    private suspend fun captureManualScreenIfNew(wv: WebView, url: String, shotsDir: File, widthDp: Int) {
+        if (sessionPages.size >= MAX_SESSION_PAGES) return
+        val key = SiteCrawler.pageVisitKey(url)
+        if (!capturedPageKeys.add(key)) return
+        val width = Width.fromDp(widthDp) ?: Width.W390
+        val pageNum = sessionPages.size + 1
+        val beforeIds = widthFindings.keys.toSet()
+        EngineOps.waitForFontsAndFrames(wv)
+        captureAndRecordPage(wv, url, shotsDir, width, pageNum, "manual", 0, beforeIds)
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun captureAndRecordPage(
+        wv: WebView,
+        pageUrl: String,
+        shotsDir: File,
+        width: Width,
+        pageNum: Int,
+        source: String,
+        depth: Int,
+        beforeIds: Set<String>,
+    ) {
+        runChecks(wv, width)
+        val pageDeep = inspectDeepHealth(wv, width.dp)
+        val shotName = SiteCrawler.pageShotFileName(pageNum, pageUrl)
+        val out = File(shotsDir, shotName)
+        val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
+        val savedName = if (res.ok) {
+            recordShot(shotName, out, width.dp, res.method)
+            shotName
+        } else {
+            null
+        }
+        val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
+        sessionPages += buildPageSummary(pageUrl, depth, wv.title, pageDeep, pageSpecific, savedName, source)
+        state = state.copy(crawledPages = sessionPages.toList())
+        val label = SiteCrawler.pageLabel(state.url, pageUrl)
+        push(TranscriptEntry(elapsed(), if (source == "manual") "screen" else "shot", note = "$label (${res.method})"))
+        onUpdate(state)
     }
 
     private suspend fun captureAllWidths(wv: WebView, url: String, shotsDir: File) {
@@ -800,7 +909,7 @@ class AuditEngine(
             val safe = frag.replace("\\", "\\\\").replace("'", "\\'")
             requestedUrl = url
             EngineOps.evalJs(wv, "window.location.hash='#$safe'; 'ok';")
-            delay(STEP_SETTLE_MS)
+            delay(HASH_SETTLE_MS)
             EngineOps.waitForFontsAndFrames(wv)
             return
         }
@@ -900,6 +1009,10 @@ class AuditEngine(
 
     private fun handleManualEvent(kind: String, msg: String, src: String?, line: Int?) {
         when (kind) {
+            "nav" -> {
+                if (msg.isNotBlank()) queueManualPageCapture(msg)
+                push(TranscriptEntry(elapsed(), "nav", note = SiteCrawler.pageLabel(state.url, msg)))
+            }
             "tap" -> {
                 state = state.copy(manualTapCount = state.manualTapCount + 1)
                 push(TranscriptEntry(elapsed(), "tap", note = msg))
@@ -919,17 +1032,20 @@ class AuditEngine(
         push(PageWalker.manualScrollEntry(elapsed(), scrollY, maxScroll.coerceAtLeast(0)))
     }
 
+    @Suppress("LongParameterList")
     private fun buildPageSummary(
         url: String,
         depth: Int,
         title: String?,
         deep: DeepHealthReport? = deepHealth,
         pageFindings: List<Finding> = widthFindings.values.toList(),
+        shotName: String? = null,
+        source: String = "auto",
     ): PageAuditSummary {
         val pageScore = Score.compute(pageFindings).total
         return PageAuditSummary(
             url = url,
-            path = pathOf(url),
+            path = SiteCrawler.pageLabel(state.url, url),
             depth = depth,
             statusCode = lastHttpStatus ?: HTTP_OK,
             title = title ?: deep?.title,
@@ -937,6 +1053,9 @@ class AuditEngine(
             score = pageScore,
             findingCount = pageFindings.size,
             errorCount = pageFindings.count { it.severity == Severity.ERROR },
+            shotName = shotName,
+            source = source,
+            host = UrlValidator.hostOf(url).takeIf { it.isNotBlank() },
         )
     }
 
@@ -970,12 +1089,14 @@ class AuditEngine(
         onUpdate(state)
     }
 
+    @Suppress("LongParameterList")
     private fun finalizeScore(
         shotsDir: File,
         pageTitle: String?,
         pages: List<PageAuditSummary>,
         brokenLinks: List<BrokenLink>,
         siteScoreOverride: Int?,
+        runMode: String = "auto",
     ) {
         val all = LinkedHashMap<String, Finding>()
         widthFindings.values.forEach { all.putIfAbsent(it.id, it) }
@@ -1009,6 +1130,7 @@ class AuditEngine(
             deepHealth = deepHealth,
             pages = pages,
             brokenLinks = brokenLinks,
+            runMode = runMode,
         )
         state = state.copy(
             pageTitle = pageTitle,
@@ -1024,7 +1146,7 @@ class AuditEngine(
 
     private fun copyAiSummary() {
         val text = ReportBuilder.aiSummary(
-            ReportInput(
+            input = ReportInput(
                 url = state.url,
                 pageTitle = state.pageTitle,
                 createdAtEpochMs = System.currentTimeMillis(),
@@ -1034,6 +1156,9 @@ class AuditEngine(
                 transport = ReportTransport(httpError ?: loadError, redirectedTo, sslError, consoleErrors),
                 previous = ReportSuite.previousAudit(storageRoot, state.auditId, state.url),
             ),
+            pages = state.crawledPages,
+            brokenLinks = state.brokenLinks,
+            runMode = if (state.mode == RunMode.MANUAL) "manual" else "auto",
         )
         onCopyText?.invoke(text)
         appendTerminal("Copied AI summary to clipboard.")

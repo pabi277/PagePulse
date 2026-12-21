@@ -27,6 +27,9 @@ data class PageAuditSummary(
     val findingCount: Int = 0,
     val errorCount: Int = 0,
     val overflowWidths: List<Int> = emptyList(),
+    val shotName: String? = null,
+    val source: String = "auto",
+    val host: String? = null,
 )
 
 @Serializable
@@ -58,6 +61,8 @@ object SiteCrawler {
     private const val HTTP_ERROR_MIN = 400
     private const val PORT_HTTP = 80
     private const val PORT_HTTPS = 443
+    private const val MAX_SHOT_SLUG_LEN = 28
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
 
     private val BLOCKED_PATH_TOKENS = listOf(
         "logout", "log-out", "signout", "sign-out", "delete", "remove",
@@ -116,6 +121,36 @@ object SiteCrawler {
         val frag = normalizeHashRoute(u.rawFragment)
         if (frag != null) "$path#$frag" else path
     }.getOrDefault(url)
+
+    /** Label showing host when [pageUrl] belongs to a different site than [startUrl]. */
+    fun pageLabel(startUrl: String, pageUrl: String): String {
+        val startHost = runCatching { URI(startUrl).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+        val pageHost = runCatching { URI(pageUrl).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+        val path = displayPath(pageUrl)
+        return if (!pageHost.isNullOrBlank() && pageHost != startHost) "$pageHost$path" else path
+    }
+
+    /** Stable, filesystem-safe screenshot filename for a crawled or manually visited screen. */
+    fun pageShotFileName(index: Int, url: String): String {
+        val slug = displayPath(url)
+            .lowercase()
+            .replace(NON_ALNUM, "-")
+            .trim('-')
+            .take(MAX_SHOT_SLUG_LEN)
+            .ifEmpty { "home" }
+        val num = index.coerceAtLeast(1).toString().padStart(2, '0')
+        return "page-$num-$slug.png"
+    }
+
+    /** Canonical key for deduplicating visited pages/SPA routes (ignores plain anchors & tracking). */
+    fun pageVisitKey(url: String): String {
+        val u = runCatching { URI(url) }.getOrNull() ?: return url.trimEnd('/')
+        val host = u.host?.lowercase()?.removePrefix("www.").orEmpty()
+        val path = (u.rawPath?.takeIf { it.isNotEmpty() } ?: "/").trimEnd('/').ifEmpty { "/" }
+        val frag = normalizeHashRoute(u.rawFragment).orEmpty()
+        val query = stripTracking(u.rawQuery).orEmpty()
+        return "$host$path?$query#$frag"
+    }
 
     /** Candidate URLs for `robots.txt` / `sitemap.xml` (subpath first for GitHub Pages / sub-apps). */
     fun discoveryCandidates(startUrl: String, filename: String): List<String> {

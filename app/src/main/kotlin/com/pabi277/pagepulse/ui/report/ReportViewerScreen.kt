@@ -44,8 +44,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -174,12 +176,13 @@ private fun ReportBody(
     val diff = remember(meta) {
         ReportBuilder.diff(meta.findings, prev)?.copy(currentScore = meta.score?.total)
     }
+    var previewShot by remember { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        meta.score?.let { score -> item { ScoreOverviewCard(meta.url, score) } }
+        meta.score?.let { score -> item { ScoreOverviewCard(meta.url, score, meta.runMode, meta.pages.size) } }
         diff?.let { d ->
             item {
                 val afterShot = File(shotsDir, meta.shotNames.firstOrNull() ?: "w360.png")
@@ -191,13 +194,13 @@ private fun ReportBody(
         }
         meta.motionReport?.let { m -> item { MotionSummaryCard(m) } }
         meta.deepHealth?.let { d -> item { DeepHealthReportCard(d) } }
-        if (meta.pages.size > 1) {
-            item { CrawledPagesCard(meta.pages) }
+        if (meta.pages.size > 1 || (meta.runMode == "manual" && meta.pages.isNotEmpty())) {
+            item { CrawledPagesCard(shotsDir, meta.pages, meta.runMode) { previewShot = it } }
         }
         if (meta.brokenLinks.isNotEmpty()) {
             item { BrokenLinksCard(meta.brokenLinks) }
         }
-        item { ShotsStripCard(shotsDir, meta.shotNames, onOpenHtml) }
+        item { ShotsStripCard(shotsDir, meta.shotNames) { previewShot = it } }
         if (meta.pinnedNotes.isNotEmpty()) {
             item { NotesCard(meta.pinnedNotes) }
         }
@@ -205,7 +208,7 @@ private fun ReportBody(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val summary = ReportBuilder.aiSummary(
-                        ReportInput(
+                        input = ReportInput(
                             url = meta.url,
                             pageTitle = meta.pageTitle,
                             createdAtEpochMs = meta.createdAtEpochMs,
@@ -215,6 +218,9 @@ private fun ReportBody(
                             transport = ReportTransport(),
                             previous = prev,
                         ),
+                        pages = meta.pages,
+                        brokenLinks = meta.brokenLinks,
+                        runMode = meta.runMode,
                     )
                     onCopyText(summary)
                 }, modifier = Modifier.weight(1f)) { Text("Copy AI") }
@@ -233,14 +239,26 @@ private fun ReportBody(
             ReportFindingCard(meta.url, finding, onCopyText)
         }
     }
+    previewShot?.let { name ->
+        ShotPreviewDialog(shotsDir = shotsDir, name = name, onDismiss = { previewShot = null })
+    }
 }
 
 @Composable
-private fun ScoreOverviewCard(url: String, score: ScoreResult) {
+private fun ScoreOverviewCard(url: String, score: ScoreResult, runMode: String, pageCount: Int) {
     val ringColor = scoreRingColor(score.total)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val modeBadge = when {
+        runMode == "manual" && pageCount > 1 -> "Manual session · $pageCount screens"
+        runMode == "manual" -> "Manual watch session"
+        pageCount > 1 -> "Auto crawl · $pageCount pages"
+        else -> null
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            modeBadge?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
             ScoreRingHeader(url = url, score = score, ringColor = ringColor, trackColor = trackColor)
             score.dims.forEach { (dim, value) ->
                 Row(
@@ -375,16 +393,52 @@ private fun DeepHealthReportCard(d: DeepHealthReport) {
 }
 
 @Composable
-private fun CrawledPagesCard(pages: List<PageAuditSummary>) {
+private fun CrawledPagesCard(
+    shotsDir: File,
+    pages: List<PageAuditSummary>,
+    runMode: String,
+    onPreview: (String) -> Unit,
+) {
+    val heading = if (runMode == "manual") "Visited screens (${pages.size})" else "Crawled pages (${pages.size})"
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Crawled pages (${pages.size})", style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(heading, style = MaterialTheme.typography.titleSmall)
             pages.forEach { p ->
                 val http = p.statusCode?.let { " · HTTP $it" }.orEmpty()
-                Text(
-                    "${p.path} — Score ${p.score ?: "—"} · ${p.findingCount} finding(s)$http",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                val shot = p.shotName
+                val bmp = remember(shotsDir.absolutePath, shot) {
+                    val f = shot?.let { File(shotsDir, it) }
+                    if (f?.exists() == true) BitmapFactory.decodeFile(f.absolutePath) else null
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().let { m ->
+                        if (shot != null) m.clickable { onPreview(shot) } else m
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = p.path,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.width(42.dp).height(64.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            p.path,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Score ${p.score ?: "—"} · ${p.findingCount} finding(s)$http",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }
@@ -434,7 +488,7 @@ private fun MotionSummaryCard(m: MotionReport) {
 }
 
 @Composable
-private fun ShotsStripCard(shotsDir: File, names: List<String>, onOpenHtml: () -> Unit) {
+private fun ShotsStripCard(shotsDir: File, names: List<String>, onPreview: (String) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Screenshots (${names.size})", style = MaterialTheme.typography.titleSmall)
@@ -449,7 +503,7 @@ private fun ShotsStripCard(shotsDir: File, names: List<String>, onOpenHtml: () -
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.clickable(onClick = onOpenHtml),
+                        modifier = Modifier.clickable { onPreview(name) },
                     ) {
                         if (bmp != null) {
                             Image(
@@ -462,6 +516,30 @@ private fun ShotsStripCard(shotsDir: File, names: List<String>, onOpenHtml: () -
                         Text(name.removeSuffix(".png"), style = MaterialTheme.typography.labelSmall)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShotPreviewDialog(shotsDir: File, name: String, onDismiss: () -> Unit) {
+    val bmp = remember(shotsDir.absolutePath, name) {
+        val f = File(shotsDir, name)
+        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(420.dp),
+                    )
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Close") }
             }
         }
     }

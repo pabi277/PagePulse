@@ -185,4 +185,49 @@ class ReportBuilderTest {
         assertTrue(html.contains("HTTP 404"))
         assertTrue(html.contains("Web Vitals, SEO &amp; Contrast"))
     }
+
+    @Test
+    fun `manual multi-screen multi-site session emits unified single report and summary`() {
+        val pages = listOf(
+            com.pabi277.pagepulse.audit.crawl.PageAuditSummary(
+                url = "https://pabi277.github.io/Jelet/",
+                path = "/Jelet/",
+                score = 88,
+                statusCode = 200,
+                shotName = "page-01-jelet.png",
+                source = "manual",
+            ),
+            com.pabi277.pagepulse.audit.crawl.PageAuditSummary(
+                url = "https://example.org/settings",
+                path = "example.org/settings",
+                score = 74,
+                statusCode = 200,
+                shotName = "page-02-settings.png",
+                source = "manual",
+            ),
+        )
+        val input = ReportInput(
+            url = "https://pabi277.github.io/Jelet/",
+            pageTitle = "JELET Study Hub",
+            createdAtEpochMs = 1_700_000_000_000L,
+            score = null,
+            findings = emptyList(),
+            shotNames = listOf("page-01-jelet.png", "page-02-settings.png"),
+            transport = ReportTransport(),
+            previous = null,
+        )
+        val html = ReportBuilder.build(
+            input = input,
+            inlineImages = mapOf("page-02-settings.png" to "data:image/png;base64,AAA"),
+            pages = pages,
+            runMode = "manual",
+        )
+        val summary = ReportBuilder.aiSummary(input = input, pages = pages, runMode = "manual")
+        assertTrue(html.contains("Manual multi-screen session (2 screens)"))
+        assertTrue(html.contains("Visited screens (2)"))
+        assertTrue(html.contains("example.org/settings"))
+        assertTrue(html.contains("data:image/png;base64,AAA"))
+        assertTrue(summary.contains("Visited pages & screens (2)"))
+        assertTrue(summary.contains("page-02-settings.png"))
+    }
 }

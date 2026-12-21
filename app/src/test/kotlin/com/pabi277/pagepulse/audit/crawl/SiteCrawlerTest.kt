@@ -139,4 +139,19 @@ class SiteCrawlerTest {
         assertEquals("https://pabi277.github.io/Jelet/#/learn", picked[2])
         assertEquals("https://pabi277.github.io/Jelet/#/formulas", picked[6])
     }
+
+    @Test
+    fun `builds stable shot filenames, cross-site labels, and visit dedupe keys`() {
+        val home = "https://pabi277.github.io/Jelet/"
+        val practice = "https://pabi277.github.io/Jelet/#/practice"
+        val external = "https://developer.mozilla.org/en-US/docs/Web"
+        assertEquals("page-03-jelet-practice.png", SiteCrawler.pageShotFileName(3, practice))
+        assertEquals("/Jelet/#/practice", SiteCrawler.pageLabel(home, practice))
+        assertEquals("developer.mozilla.org/en-US/docs/Web", SiteCrawler.pageLabel(home, external))
+        assertEquals(
+            SiteCrawler.pageVisitKey(home),
+            SiteCrawler.pageVisitKey("https://pabi277.github.io/Jelet/?utm_source=x#top"),
+        )
+        assertTrue(SiteCrawler.pageVisitKey(home) != SiteCrawler.pageVisitKey(practice))
+    }
 }

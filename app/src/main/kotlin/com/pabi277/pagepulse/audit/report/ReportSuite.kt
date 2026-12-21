@@ -28,6 +28,7 @@ data class SavedReportMeta(
     val previousAuditId: String? = null,
     val previousScore: Int? = null,
     val previousFindingIds: Set<String> = emptySet(),
+    val runMode: String = "auto",
 )
 
 /**
@@ -40,6 +41,7 @@ object ReportSuite {
     private val findingsJson = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private const val CONSOLE_EXAMPLE_LEN = 80
     private const val MAX_INLINE_BYTES = 1_500_000L
+    private const val MAX_INLINE_TOTAL_BYTES = 8_000_000L
 
     /** Transport + console signals as findings (state dim, stable ids). */
     fun transportFindings(
@@ -80,6 +82,7 @@ object ReportSuite {
         deepHealth: DeepHealthReport? = null,
         pages: List<PageAuditSummary> = emptyList(),
         brokenLinks: List<BrokenLink> = emptyList(),
+        runMode: String = "auto",
     ): Boolean = runCatching {
         val auditDir = shotsDir.parentFile ?: error("shots dir has no parent")
         val storageRoot = auditDir.parentFile
@@ -107,6 +110,7 @@ object ReportSuite {
                     previousAuditId = prevId,
                     previousScore = input.previous?.feelScore,
                     previousFindingIds = input.previous?.findingIds.orEmpty(),
+                    runMode = runMode,
                 ),
             ),
         )
@@ -119,6 +123,7 @@ object ReportSuite {
                 deepHealth = deepHealth,
                 pages = pages,
                 brokenLinks = brokenLinks,
+                runMode = runMode,
             ),
         )
         ScoreCardRenderer.render(input, File(shotsDir, "score-card.png"))
@@ -153,9 +158,12 @@ object ReportSuite {
 
     private fun encodeInlineImages(shotsDir: File, names: List<String>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
+        var total = 0L
         for (name in names) {
             val f = File(shotsDir, name)
-            if (!f.exists() || f.length() > MAX_INLINE_BYTES) continue
+            val len = f.length()
+            if (!f.exists() || len > MAX_INLINE_BYTES || total + len > MAX_INLINE_TOTAL_BYTES) continue
+            total += len
             val b64 = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
             out[name] = "data:image/png;base64,$b64"
         }

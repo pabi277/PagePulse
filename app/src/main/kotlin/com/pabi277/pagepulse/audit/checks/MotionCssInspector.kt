@@ -232,15 +232,31 @@ object MotionCssInspector {
 
     const val JS_FPS_READ: String = "window.__ppFps || ''"
 
-    /** Safe read-only Manual Watch observer: logs taps, errors, rejections, broken resources. */
+    /** Safe read-only Manual Watch observer: logs taps, SPA route changes, errors, rejections. */
     val JS_MANUAL_OBSERVER: String = """
         (function(){
           if (window.__ppObserved) return 'already';
           window.__ppObserved = true;
           window.__ppQueue = [];
           function push(kind, msg, src, line) {
-            if (window.__ppQueue.length > 100) return;
-            window.__ppQueue.push({k: kind, m: String(msg || '').slice(0, 140), s: src || '', l: line || 0});
+            if (window.__ppQueue.length > 120) return;
+            window.__ppQueue.push({k: kind, m: String(msg || '').slice(0, 180), s: src || '', l: line || 0});
+          }
+          function reportNav() { push('nav', location.href, '', 0); }
+          window.addEventListener('hashchange', reportNav);
+          window.addEventListener('popstate', reportNav);
+          if (!window.__ppNavPatched && window.history) {
+            window.__ppNavPatched = true;
+            ['pushState', 'replaceState'].forEach(function(fn) {
+              var orig = history[fn];
+              if (typeof orig === 'function') {
+                history[fn] = function() {
+                  var ret = orig.apply(this, arguments);
+                  try { setTimeout(reportNav, 50); } catch (e) {}
+                  return ret;
+                };
+              }
+            });
           }
           document.addEventListener('click', function(ev) {
             var el = ev.target;
