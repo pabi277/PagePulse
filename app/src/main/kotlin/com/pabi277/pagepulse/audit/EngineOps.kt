@@ -58,25 +58,29 @@ internal object EngineOps {
             evalJs(wv, MotionCssInspector.JS_CLEAR_HIGHLIGHTS)
             res
         }
-        is ShotMode.Element -> {
-            val rectJson = unquote(evalJs(wv, DeepAuditJs.jsScrollAndRect(mode.selector)))
-            if (rectJson.isNullOrBlank()) {
-                WebViewCapture.CaptureResult(ok = false, error = "Element not found: ${mode.selector}")
-            } else {
-                val obj = runCatching { json.parseToJsonElement(rectJson).jsonObject }.getOrNull()
-                val x = obj?.get("x")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
-                val y = obj?.get("y")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
-                val w = obj?.get("w")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
-                val h = obj?.get("h")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
-                if (w <= 0.0 || h <= 0.0) {
-                    WebViewCapture.CaptureResult(ok = false, error = "Element has zero size")
-                } else {
-                    delay(ANNOTATE_SETTLE_MS)
-                    WebViewCapture.captureCrop(wv, outFile, x, y, w, h)
-                }
-            }
-        }
+        is ShotMode.Element -> captureElementShot(wv, mode.selector, outFile)
         ShotMode.Widths -> WebViewCapture.captureViewport(wv, outFile)
+    }
+
+    private suspend fun captureElementShot(
+        wv: WebView,
+        selector: String,
+        outFile: File,
+    ): WebViewCapture.CaptureResult {
+        val rectJson = unquote(evalJs(wv, DeepAuditJs.jsScrollAndRect(selector)))
+        if (rectJson.isNullOrBlank()) {
+            return WebViewCapture.CaptureResult(ok = false, error = "Element not found: $selector")
+        }
+        val obj = runCatching { json.parseToJsonElement(rectJson).jsonObject }.getOrNull()
+        val x = obj?.get("x")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val y = obj?.get("y")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val w = obj?.get("w")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val h = obj?.get("h")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        if (w <= 0.0 || h <= 0.0) {
+            return WebViewCapture.CaptureResult(ok = false, error = "Element has zero size")
+        }
+        delay(ANNOTATE_SETTLE_MS)
+        return WebViewCapture.captureCrop(wv, outFile, x, y, w, h)
     }
 
     fun formatLinks(deep: DeepHealthReport?, broken: List<String>, scope: String): String {

@@ -71,24 +71,30 @@ object SiteCrawler {
     private val NUMERIC_SEG = Regex("^\\d{$NUMERIC_MIN_LEN,}$")
     private val HEX_ID_SEG = Regex("^[a-f0-9-]{16,}$", RegexOption.IGNORE_CASE)
 
+    private val NON_HTTP_SCHEMES = listOf("mailto:", "tel:", "javascript:")
+
     /** Resolve [rawHref] relative to [baseUrl], enforce same-origin, strip hashes/tracking. */
     @Suppress("ReturnCount") // Guard-clause heavy URL normalization
     fun normalizeSameOrigin(baseUrl: String, rawHref: String): String? {
         val href = rawHref.trim()
-        if (href.isEmpty() || href.startsWith("#")) return null
-        if (href.startsWith("mailto:") || href.startsWith("tel:") || href.startsWith("javascript:")) return null
+        if (href.isEmpty() || href.startsWith("#") || NON_HTTP_SCHEMES.any { href.startsWith(it) }) {
+            return null
+        }
         val base = runCatching { URI(baseUrl) }.getOrNull() ?: return null
         val resolved = runCatching { base.resolve(href) }.getOrNull() ?: return null
         val scheme = resolved.scheme?.lowercase() ?: return null
-        if (scheme != "https" && scheme != "http") return null
-        val baseHost = base.host?.lowercase()?.removePrefix("www.") ?: return null
-        val resHost = resolved.host?.lowercase()?.removePrefix("www.") ?: return null
-        if (baseHost != resHost) return null
+        if (!isSameHttpOrigin(scheme, base, resolved)) return null
         val path = (resolved.rawPath?.takeIf { it.isNotEmpty() } ?: "/").trimEnd('/').ifEmpty { "/" }
         if (ASSET_EXT.containsMatchIn(path)) return null
         val query = stripTracking(resolved.rawQuery)
-        val rebuilt = URI(scheme, null, resolved.host.lowercase(), resolved.port, path, query, null)
-        return rebuilt.toString()
+        return URI(scheme, null, resolved.host.lowercase(), resolved.port, path, query, null).toString()
+    }
+
+    private fun isSameHttpOrigin(scheme: String, base: URI, resolved: URI): Boolean {
+        if (scheme != "https" && scheme != "http") return false
+        val baseHost = base.host?.lowercase()?.removePrefix("www.") ?: return false
+        val resHost = resolved.host?.lowercase()?.removePrefix("www.") ?: return false
+        return baseHost == resHost
     }
 
     /** True if URL path avoids destructive actions (logout, delete, pay, unsubscribe). */

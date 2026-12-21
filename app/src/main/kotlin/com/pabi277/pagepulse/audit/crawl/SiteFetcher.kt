@@ -32,18 +32,19 @@ object SiteFetcher {
         val sitemapCandidates = (rules.sitemaps + "$origin/sitemap.xml").distinct()
         val urls = mutableListOf<String>()
         for (sm in sitemapCandidates.take(MAX_SITEMAP_CANDIDATES)) {
-            val xml = fetchText(sm) ?: continue
-            val entries = SiteCrawler.parseSitemapXml(xml)
-            // Handle nested sitemap index (one level deep).
-            val nested = entries.filter { it.endsWith(".xml", ignoreCase = true) }.take(MAX_NESTED_SITEMAPS)
-            if (nested.isNotEmpty()) {
-                nested.forEach { child ->
-                    fetchText(child)?.let { urls += SiteCrawler.parseSitemapXml(it) }
-                }
-            } else {
-                urls += entries
-            }
             if (urls.isNotEmpty()) break
+            val xml = fetchText(sm)
+            if (xml != null) {
+                val entries = SiteCrawler.parseSitemapXml(xml)
+                val nested = entries.filter { it.endsWith(".xml", ignoreCase = true) }.take(MAX_NESTED_SITEMAPS)
+                if (nested.isNotEmpty()) {
+                    nested.forEach { child ->
+                        fetchText(child)?.let { urls += SiteCrawler.parseSitemapXml(it) }
+                    }
+                } else {
+                    urls += entries
+                }
+            }
         }
         rules to urls.distinct()
     }

@@ -168,7 +168,12 @@ class ReportBuilderTest {
             ),
             pages = listOf(
                 com.pabi277.pagepulse.audit.crawl.PageAuditSummary("https://example.com/", "/", score = 90),
-                com.pabi277.pagepulse.audit.crawl.PageAuditSummary("https://example.com/pricing", "/pricing", score = 62, statusCode = 200),
+                com.pabi277.pagepulse.audit.crawl.PageAuditSummary(
+                    url = "https://example.com/pricing",
+                    path = "/pricing",
+                    score = 62,
+                    statusCode = 200,
+                ),
             ),
             brokenLinks = listOf(
                 com.pabi277.pagepulse.audit.crawl.BrokenLink("/", "https://example.com/404", "HTTP 404"),
