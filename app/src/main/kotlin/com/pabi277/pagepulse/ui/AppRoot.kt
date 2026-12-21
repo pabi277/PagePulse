@@ -2,7 +2,9 @@ package com.pabi277.pagepulse.ui
 
 import android.webkit.WebView
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -41,6 +43,15 @@ private sealed interface Screen {
     data object Home : Screen
     data class AuditRun(val url: String, val mode: RunMode) : Screen
 }
+
+/** Calm-but-alive screen crossfade (Motion: 200 ms, eased). */
+private val ScreenTransition:
+    AnimatedContentTransitionScope<Screen>.() -> ContentTransform = {
+        fadeIn(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase))
+            .togetherWith(
+                fadeOut(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase)),
+            )
+    }
 
 @Composable
 fun AppRoot(
@@ -84,12 +95,7 @@ fun AppRoot(
 
     AnimatedContent(
         targetState = screen,
-        transitionSpec = {
-            fadeIn(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase))
-                .togetherWith(
-                    fadeOut(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase)),
-                )
-        },
+        transitionSpec = ScreenTransition,
         label = "screen",
         modifier = Modifier.fillMaxSize(),
     ) { current ->
