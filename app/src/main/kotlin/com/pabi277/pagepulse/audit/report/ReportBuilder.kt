@@ -125,6 +125,8 @@ object ReportBuilder {
     ): String {
         val diff = diffFor(input)
         val shotLabels = pages.mapNotNull { p -> p.shotName?.let { it to p.path } }.toMap()
+        val showPages = pages.size > 1 || (runMode == "manual" && pages.isNotEmpty())
+        val renderedPageShots = if (showPages) pages.mapNotNull { it.shotName }.toSet() else emptySet()
         return buildString {
             append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
             append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
@@ -133,7 +135,7 @@ object ReportBuilder {
             append(header(input, modeLabel(runMode, pages.size)))
             append(scoreCard(input))
             diff?.let { append(diffCard(it)) }
-            if (pages.size > 1 || (runMode == "manual" && pages.isNotEmpty())) {
+            if (showPages) {
                 append(pagesSection(pages, inlineImages, runMode))
             }
             if (brokenLinks.isNotEmpty()) append(brokenLinksSection(brokenLinks))
@@ -141,7 +143,7 @@ object ReportBuilder {
             motionReport?.let { append(motionSection(it)) }
             if (pinnedNotes.isNotEmpty()) append(notesSection(pinnedNotes))
             append(findingsSection(input.findings))
-            append(shotsSection(input, inlineImages, shotLabels))
+            append(shotsSection(input, inlineImages, shotLabels, renderedPageShots))
             if (terminalLines.isNotEmpty()) append(terminalSection(terminalLines))
             append(transportSection(input.transport))
             append(summaryCard(aiSummary(input, pages, brokenLinks, runMode, terminalLines)))
@@ -383,14 +385,17 @@ object ReportBuilder {
         runMode: String,
     ): String = buildString {
         val heading = if (runMode == "manual") "Visited screens" else "Crawled pages"
+        val seenShots = mutableSetOf<String>()
         append("<section class=\"card\"><h2>").append(heading).append(" (").append(pages.size)
             .append(")</h2><div class=\"shots\">")
         for (p in pages) {
             append("<figure>")
             p.shotName?.let { shot ->
-                val src = inlineImages[shot] ?: shot
-                append("<img src=\"").append(esc(src))
-                    .append("\" alt=\"").append(esc(p.path)).append("\" loading=\"lazy\">")
+                if (seenShots.add(shot)) {
+                    val src = inlineImages[shot] ?: shot
+                    append("<img src=\"").append(esc(src))
+                        .append("\" alt=\"").append(esc(p.path)).append("\" loading=\"lazy\">")
+                }
             }
             append("<figcaption><strong>").append(esc(p.path)).append("</strong><br>")
                 .append("Score ").append(p.score?.toString() ?: "—")
@@ -424,10 +429,23 @@ object ReportBuilder {
         input: ReportInput,
         inlineImages: Map<String, String>,
         shotLabels: Map<String, String>,
+        alreadyShownShots: Set<String> = emptySet(),
     ): String = buildString {
-        append("<section class=\"card\"><h2>Screenshots (").append(input.shotNames.size)
-            .append(")</h2><div class=\"shots\">")
-        for (name in input.shotNames) {
+        val remaining = input.shotNames.filterNot { it in alreadyShownShots }
+        if (alreadyShownShots.isNotEmpty() && remaining.isEmpty()) {
+            append("<section class=\"card\"><h2>Screenshots (").append(input.shotNames.size).append(")</h2>")
+            append("<p class=\"muted\">All ").append(input.shotNames.size)
+                .append(" screenshot(s) are embedded in the section above: ")
+                .append(esc(input.shotNames.joinToString(", "))).append(".</p></section>")
+            return@buildString
+        }
+        val heading = if (alreadyShownShots.isNotEmpty()) {
+            "Additional screenshots (${remaining.size})"
+        } else {
+            "Screenshots (${remaining.size})"
+        }
+        append("<section class=\"card\"><h2>").append(heading).append("</h2><div class=\"shots\">")
+        for (name in remaining) {
             val src = inlineImages[name] ?: name
             val route = shotLabels[name]
             val caption = if (route != null) "$route ($name)" else name

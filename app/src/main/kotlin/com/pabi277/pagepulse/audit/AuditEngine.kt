@@ -167,7 +167,7 @@ class AuditEngine(
 
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 pageProgress = newProgress.coerceIn(0, PERCENT_MULT)
-                if (loadWaiter != null || state.phase == Phase.LOADING) {
+                if (loadWaiter != null || (state.phase == Phase.LOADING && state.loadStage != null)) {
                     val stage = if (pageProgress < PERCENT_MULT) {
                         "Loading page ($pageProgress%)…"
                     } else {
@@ -674,13 +674,7 @@ class AuditEngine(
         if (!capturedPageKeys.add(key)) return
         val width = Width.fromDp(widthDp) ?: Width.W390
         val pageNum = sessionPages.size + 1
-        val (_, blank) = EngineOps.waitForPageReady(
-            wv = wv,
-            maxWaitMs = MANUAL_READY_WAIT_MS,
-            getProgress = { pageProgress },
-            onStage = { updateLoadStage(it) },
-        )
-        updateLoadStage(null)
+        val (_, blank) = waitReadyWithStage(wv, MANUAL_READY_WAIT_MS)
         if (blank) {
             capturedPageKeys.remove(key)
             val label = SiteCrawler.pageLabel(state.url, url)
@@ -700,6 +694,7 @@ class AuditEngine(
         source: String,
         depth: Int,
     ) {
+        if (state.phase == Phase.LOADING) setPhase(Phase.CAPTURING)
         val checkFindings = runChecks(wv, width)
         val pageDeep = inspectDeepHealth(wv, width.dp)
         val shotName = SiteCrawler.pageShotFileName(pageNum, pageUrl)
@@ -880,13 +875,7 @@ class AuditEngine(
             res.isUsable
         }
         ParsedCommand.WaitLoad -> {
-            val (verdict, blank) = EngineOps.waitForPageReady(
-                wv = wv,
-                maxWaitMs = loadTimeoutMs.coerceAtMost(READY_MAX_BUDGET_MS),
-                getProgress = { pageProgress },
-                onStage = { updateLoadStage(it) },
-            )
-            updateLoadStage(null)
+            val (verdict, blank) = waitReadyWithStage(wv, loadTimeoutMs.coerceAtMost(READY_MAX_BUDGET_MS))
             val ready = !blank && verdict == PageReadiness.ReadinessVerdict.READY
             val msg = if (ready) {
                 "Page loaded & painted (DOM, media & frames ready)"
@@ -898,13 +887,7 @@ class AuditEngine(
         }
         ParsedCommand.WaitIdle -> {
             delay(WAIT_IDLE_MS)
-            val (_, blank) = EngineOps.waitForPageReady(
-                wv = wv,
-                maxWaitMs = MANUAL_READY_WAIT_MS,
-                getProgress = { pageProgress },
-                onStage = { updateLoadStage(it) },
-            )
-            updateLoadStage(null)
+            val (_, blank) = waitReadyWithStage(wv, MANUAL_READY_WAIT_MS)
             appendTerminal(if (!blank) "Idle wait complete" else "Page still blank after idle wait", ok = !blank)
             !blank
         }
@@ -1038,8 +1021,7 @@ class AuditEngine(
         if (mode == ShotMode.Widths) return runWidthsShotCommand(wv, dir, label, prevPhase)
         if (mode !is ShotMode.Element && pageProgress < PERCENT_MULT) {
             appendTerminal("Waiting for page to finish loading ($pageProgress%)…")
-            EngineOps.waitForPageReady(wv, MANUAL_READY_WAIT_MS, { pageProgress }) { updateLoadStage(it) }
-            updateLoadStage(null)
+            waitReadyWithStage(wv, MANUAL_READY_WAIT_MS)
         }
         val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
         val name = if (label != null) "$label.png" else "s${state.widthDp}-$suffix.png"
@@ -1289,13 +1271,7 @@ class AuditEngine(
             requestedUrl = url
             EngineOps.evalJs(wv, "window.location.hash='#$safe'; 'ok';")
             delay(HASH_SETTLE_MS)
-            val (verdict, blank) = EngineOps.waitForPageReady(
-                wv = wv,
-                maxWaitMs = MANUAL_READY_WAIT_MS,
-                getProgress = { pageProgress },
-                onStage = { updateLoadStage(it) },
-            )
-            updateLoadStage(null)
+            val (verdict, blank) = waitReadyWithStage(wv, MANUAL_READY_WAIT_MS)
             return PageReadiness.LoadResult(
                 outcome = if (blank) PageReadiness.LoadOutcome.TIMED_OUT else PageReadiness.LoadOutcome.LOADED,
                 verdict = verdict,
@@ -1323,9 +1299,12 @@ class AuditEngine(
         pageProgress = 0
         updateLoadStage("Loading page — connecting…")
         trigger()
-        val finishedInTime = withTimeoutOrNull(loadTimeoutMs) { waiter.await() } != null
-        loadWaiter = null
-        waitingForUrl = null
+        val finishedInTime = try {
+            withTimeoutOrNull(loadTimeoutMs) { waiter.await() } != null
+        } finally {
+            loadWaiter = null
+            waitingForUrl = null
+        }
         val err = sslError ?: loadError
         val elapsedSoFar = SystemClock.elapsedRealtime() - startMs
         if (err != null) {
@@ -1340,8 +1319,7 @@ class AuditEngine(
             )
         }
         val remaining = (loadTimeoutMs - elapsedSoFar).coerceIn(READY_MIN_BUDGET_MS, READY_MAX_BUDGET_MS)
-        val (verdict, blank) = EngineOps.waitForPageReady(wv, remaining, { pageProgress }) { updateLoadStage(it) }
-        updateLoadStage(null)
+        val (verdict, blank) = waitReadyWithStage(wv, remaining)
         val totalElapsed = SystemClock.elapsedRealtime() - startMs
         val hasContent = EngineOps.probeReadiness(wv)?.hasVisibleContent == true
         return classifyLoadResult(finishedInTime, lastLoadFinished, verdict, blank, hasContent, totalElapsed)
@@ -1374,6 +1352,15 @@ class AuditEngine(
                 elapsedMs,
                 detail = "Timed out after ${elapsedMs / MS_PER_SECOND}s (${verdict.stageLabel})",
             )
+    }
+
+    private suspend fun waitReadyWithStage(
+        wv: WebView,
+        maxWaitMs: Long,
+    ): Pair<PageReadiness.ReadinessVerdict, Boolean> = try {
+        EngineOps.waitForPageReady(wv, maxWaitMs, { pageProgress }) { updateLoadStage(it) }
+    } finally {
+        updateLoadStage(null)
     }
 
     private fun updateLoadStage(stage: String?) {
@@ -1704,7 +1691,13 @@ class AuditEngine(
     }
 
     private fun setPhase(phase: Phase, note: String? = null) {
-        state = state.copy(phase = phase, error = if (phase == Phase.ERROR) note else state.error)
+        val clearStage = phase != Phase.LOADING
+        state = state.copy(
+            phase = phase,
+            error = if (phase == Phase.ERROR) note else state.error,
+            loadStage = if (clearStage) null else state.loadStage,
+            loadProgress = if (clearStage) PERCENT_MULT else state.loadProgress,
+        )
         onUpdate(state)
     }
 

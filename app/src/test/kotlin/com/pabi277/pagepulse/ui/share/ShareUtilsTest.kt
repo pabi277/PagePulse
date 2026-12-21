@@ -1,6 +1,7 @@
 package com.pabi277.pagepulse.ui.share
 
 import android.content.Intent
+import androidx.core.content.IntentCompat
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,11 +45,11 @@ class ShareUtilsTest {
         val chooser = ShareUtils.shareZipIntent(context, "with-artifacts")
         assertNotNull(chooser)
         assertEquals(Intent.ACTION_CHOOSER, chooser!!.action)
-        val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        val send = IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)
         assertNotNull(send)
         assertEquals(Intent.ACTION_SEND, send!!.action)
         assertEquals("application/zip", send.type)
-        val stream = send.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+        val stream = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, android.net.Uri::class.java)
         assertNotNull(stream)
         assertEquals("com.pabi277.pagepulse.fileprovider", stream!!.authority)
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)

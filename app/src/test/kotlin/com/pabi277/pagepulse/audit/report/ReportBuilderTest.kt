@@ -227,8 +227,42 @@ class ReportBuilderTest {
         assertTrue(html.contains("Visited screens (2)"))
         assertTrue(html.contains("example.org/settings"))
         assertTrue(html.contains("data:image/png;base64,AAA"))
+        val occ = html.split("data:image/png;base64,AAA").size - 1
+        org.junit.Assert.assertEquals("inline image must not be duplicated", 1, occ)
+        assertTrue(html.contains("embedded in the section above"))
         assertTrue(summary.contains("Visited pages & screens (2)"))
         assertTrue(summary.contains("page-02-settings.png"))
+    }
+
+    @Test
+    fun `extra shots outside pagesSection still render once without duplicating page shots`() {
+        val pages = listOf(
+            com.pabi277.pagepulse.audit.crawl.PageAuditSummary(
+                url = "https://example.com/",
+                path = "/",
+                score = 80,
+                shotName = "w360.png",
+            ),
+            com.pabi277.pagepulse.audit.crawl.PageAuditSummary(
+                url = "https://example.com/about",
+                path = "/about",
+                score = 78,
+                shotName = "page-02-about.png",
+            ),
+        )
+        val html = ReportBuilder.build(
+            input = input().copy(shotNames = listOf("w360.png", "page-02-about.png", "w1280.png")),
+            inlineImages = mapOf(
+                "w360.png" to "data:image/png;base64,ONE",
+                "page-02-about.png" to "data:image/png;base64,TWO",
+                "w1280.png" to "data:image/png;base64,THREE",
+            ),
+            pages = pages,
+        )
+        org.junit.Assert.assertEquals(1, html.split("data:image/png;base64,ONE").size - 1)
+        org.junit.Assert.assertEquals(1, html.split("data:image/png;base64,TWO").size - 1)
+        org.junit.Assert.assertEquals(1, html.split("data:image/png;base64,THREE").size - 1)
+        assertTrue(html.contains("Additional screenshots (1)"))
     }
 
     @Test

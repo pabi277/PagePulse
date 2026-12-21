@@ -71,6 +71,8 @@ import com.pabi277.pagepulse.audit.Width
 import com.pabi277.pagepulse.audit.capture.WebViewCapture
 import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.ui.theme.Motion
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 private const val PEEK_HEIGHT_DONE_DP = 192
@@ -253,32 +255,34 @@ private fun StageOverlayContainer(
     onToggleFit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
-        if (state.phase == Phase.LOADING || state.loadStage != null) {
+    val showProgress = state.loadStage != null ||
+        (state.phase == Phase.LOADING && state.loadProgress < PROGRESS_MAX_INT)
+    Column(modifier = modifier.fillMaxSize()) {
+        if (showProgress) {
             if (state.loadProgress in 1 until PROGRESS_MAX_INT) {
                 LinearProgressIndicator(
                     progress = { state.loadProgress / PROGRESS_MAX_FLOAT },
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                )
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
-        AnimatedVisibility(
-            visible = showWidthPicker,
-            enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-            exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-            modifier = Modifier.align(Alignment.TopCenter),
-        ) {
-            ViewportControlStrip(
-                state = state,
-                onSelectWidth = onSelectWidth,
-                onToggleDesktop = onToggleDesktop,
-                onToggleFit = onToggleFit,
-            )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
+            AnimatedVisibility(
+                visible = showWidthPicker,
+                enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+                exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ViewportControlStrip(
+                    state = state,
+                    onSelectWidth = onSelectWidth,
+                    onToggleDesktop = onToggleDesktop,
+                    onToggleFit = onToggleFit,
+                )
+            }
         }
     }
 }
@@ -401,8 +405,12 @@ private fun PersistentWebViewStage(
         contentAlignment = Alignment.TopStart,
         modifier = Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { coords ->
             val b = coords.boundsInWindow()
+            // Round inward so PixelCopy never picks up a 1px fringe from the top bar or progress indicator.
             WebViewCapture.stageWindowBounds = android.graphics.Rect(
-                b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt(),
+                ceil(b.left).toInt(),
+                ceil(b.top).toInt(),
+                floor(b.right).toInt(),
+                floor(b.bottom).toInt(),
             )
         },
     ) {
