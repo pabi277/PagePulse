@@ -51,6 +51,11 @@ object WebViewCapture {
     private const val SCROLL_DONE_GAP_PX = 4
     private const val METRIC_PARTS = 3
     private const val FALLBACK_VIEW_H = 800
+    private const val BLANK_GRID_COLS = 32
+    private const val BLANK_GRID_ROWS = 24
+    private const val BLANK_MARGIN_FRAC = 0.04f
+    private const val PAINT_RETRY_MS = 350L
+    private const val PAINT_MAX_RETRIES = 8
 
     /** Live window-space bounds published by Compose `PersistentWebViewStage`. */
     @Volatile var stageWindowBounds: Rect? = null
@@ -65,6 +70,7 @@ object WebViewCapture {
         val heightPx: Int = 0,
         val method: String = "none",
         val error: String? = null,
+        val isBlank: Boolean = false,
     )
 
     private data class PageMetrics(val scrollH: Int, val innerH: Int, val scrollY: Int)
@@ -99,15 +105,87 @@ object WebViewCapture {
         }
     }
 
-    /** Capture the exact visible viewport to [outFile]. */
-    suspend fun captureViewport(wv: WebView, outFile: File): CaptureResult {
+    /** True when a captured frame is virtually all one solid color (blank/white unloaded page). */
+    fun isLikelyBlankBitmap(bmp: Bitmap): Boolean {
+        if (bmp.width < MIN_DIM || bmp.height < MIN_DIM) return true
+        val startX = (bmp.width * BLANK_MARGIN_FRAC).roundToInt().coerceIn(0, bmp.width - 1)
+        val endX = (bmp.width * (1f - BLANK_MARGIN_FRAC)).roundToInt().coerceIn(startX, bmp.width - 1)
+        val startY = (bmp.height * BLANK_MARGIN_FRAC).roundToInt().coerceIn(0, bmp.height - 1)
+        val endY = (bmp.height * (1f - BLANK_MARGIN_FRAC)).roundToInt().coerceIn(startY, bmp.height - 1)
+        val spanX = (endX - startX).coerceAtLeast(1)
+        val spanY = (endY - startY).coerceAtLeast(1)
+        val samples = IntArray(BLANK_GRID_COLS * BLANK_GRID_ROWS)
+        var idx = 0
+        for (row in 0 until BLANK_GRID_ROWS) {
+            val y = startY + (row * spanY) / (BLANK_GRID_ROWS - 1)
+            for (col in 0 until BLANK_GRID_COLS) {
+                val x = startX + (col * spanX) / (BLANK_GRID_COLS - 1)
+                samples[idx++] = bmp.getPixel(x, y)
+            }
+        }
+        return com.pabi277.pagepulse.audit.PageReadiness.isUniformSamples(samples)
+    }
+
+    /** Grab a non-blank frame, retrying briefly while WebView compositor finishes painting. */
+    private suspend fun grabPaintedBitmap(
+        wv: WebView,
+        retryWhenBlank: Boolean,
+    ): Triple<Bitmap, String, Boolean>? {
+        val attempts = if (retryWhenBlank) PAINT_MAX_RETRIES else 1
+        var lastBmp: Bitmap? = null
+        var lastMethod = "none"
+        var attempt = 0
+        while (attempt < attempts) {
+            awaitVisualReady(wv)
+            val pair = grabVisibleBitmap(wv)
+            if (pair != null) {
+                val (bmp, method) = pair
+                val blank = isLikelyBlankBitmap(bmp)
+                if (!retryWhenBlank || !blank) {
+                    lastBmp?.recycle()
+                    return Triple(bmp, method, blank)
+                }
+                lastBmp?.recycle()
+                lastBmp = bmp
+                lastMethod = method
+            }
+            attempt += 1
+            if (attempt < attempts) delay(PAINT_RETRY_MS)
+        }
+        return lastBmp?.let { Triple(it, lastMethod, true) }
+    }
+
+    /** Check whether the current visible WebView frame has painted non-blank pixels. */
+    suspend fun isCurrentFrameBlank(wv: WebView): Boolean {
+        if (wv.width < MIN_DIM || wv.height < MIN_DIM) return true
+        awaitVisualReady(wv)
+        val (bmp, _) = grabVisibleBitmap(wv) ?: return true
+        val blank = isLikelyBlankBitmap(bmp)
+        bmp.recycle()
+        return blank
+    }
+
+    /** Capture the exact visible viewport to [outFile]. Rejects blank/white frames when [retryWhenBlank] is true. */
+    suspend fun captureViewport(
+        wv: WebView,
+        outFile: File,
+        retryWhenBlank: Boolean = true,
+    ): CaptureResult {
         if (wv.width < MIN_DIM || wv.height < MIN_DIM) {
             return CaptureResult(ok = false, error = "WebView viewport is zero-sized")
         }
-        awaitVisualReady(wv)
-        val (bmp, method) = grabVisibleBitmap(wv)
+        val (bmp, method, isBlank) = grabPaintedBitmap(wv, retryWhenBlank)
             ?: return CaptureResult(ok = false, error = "Could not capture WebView frame")
-        return writePng(bmp, outFile, method)
+        if (retryWhenBlank && isBlank) {
+            bmp.recycle()
+            return CaptureResult(
+                ok = false,
+                method = method,
+                isBlank = true,
+                error = "Page is still blank/white (not finished rendering)",
+            )
+        }
+        return writePng(bmp, outFile, method, isBlank = isBlank)
     }
 
     /**
@@ -156,9 +234,17 @@ object WebViewCapture {
         evalVoid(wv, jsScrollInstant(0))
         evalVoid(wv, jsHideFixed(bottomOnly = true))
         delay(SCROLL_SETTLE_MS)
-        awaitVisualReady(wv)
-        val (firstBmp, method) = grabVisibleBitmap(wv)
+        val (firstBmp, method, isBlank) = grabPaintedBitmap(wv, retryWhenBlank = true)
             ?: return CaptureResult(ok = false, error = "Could not capture WebView frame")
+        if (isBlank) {
+            firstBmp.recycle()
+            return CaptureResult(
+                ok = false,
+                method = method,
+                isBlank = true,
+                error = "Page is still blank/white (not finished rendering)",
+            )
+        }
         val outW = min(firstBmp.width, MAX_STITCH_WIDTH_PX).coerceAtLeast(MIN_DIM)
         val outScale = outW.toFloat() / firstBmp.width.coerceAtLeast(MIN_DIM)
         val pxPerCss = firstBmp.height.toFloat() / metrics.innerH.coerceAtLeast(MIN_DIM)
@@ -363,14 +449,14 @@ object WebViewCapture {
         return null
     }
 
-    private fun writePng(bmp: Bitmap, outFile: File, method: String): CaptureResult {
+    private fun writePng(bmp: Bitmap, outFile: File, method: String, isBlank: Boolean = false): CaptureResult {
         outFile.parentFile?.mkdirs()
         return try {
             FileOutputStream(outFile).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out) }
             val w = bmp.width
             val h = bmp.height
             bmp.recycle()
-            CaptureResult(ok = true, file = outFile, widthPx = w, heightPx = h, method = method)
+            CaptureResult(ok = true, file = outFile, widthPx = w, heightPx = h, method = method, isBlank = isBlank)
         } catch (e: java.io.IOException) {
             bmp.recycle()
             CaptureResult(ok = false, error = e.message ?: "Write failed")

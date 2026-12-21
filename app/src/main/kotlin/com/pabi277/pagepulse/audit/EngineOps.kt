@@ -1,5 +1,6 @@
 package com.pabi277.pagepulse.audit
 
+import android.os.SystemClock
 import android.webkit.WebView
 import com.pabi277.pagepulse.audit.capture.WebViewCapture
 import com.pabi277.pagepulse.audit.checks.DeepAuditJs
@@ -23,6 +24,10 @@ internal object EngineOps {
     private val json = Json { ignoreUnknownKeys = true }
     private const val READY_POLL_MS = 100L
     private const val MAX_READY_POLLS = 10
+    private const val READINESS_POLL_MS = 300L
+    private const val PAINT_POLL_MS = 350L
+    private const val PAINT_MAX_WAIT_MS = 4_000L
+    private const val PAINT_MIN_WAIT_MS = 2_500L
     private const val ANNOTATE_SETTLE_MS = 120L
     private const val FALLBACK_PAGE_H = 1200
     private const val MAX_PREVIEW_LINKS = 20
@@ -35,6 +40,70 @@ internal object EngineOps {
             val ready = unquote(evalJs(wv, DeepAuditJs.JS_IS_READY))
             if (ready == "yes") return
         }
+    }
+
+    /**
+     * Poll DOM/content/media/font readiness and then verify the GPU compositor
+     * painted non-blank pixels before returning. Prevents white screenshots on
+     * slow networks and client-rendered SPAs.
+     */
+    suspend fun waitForPageReady(
+        wv: WebView,
+        maxWaitMs: Long,
+        getProgress: () -> Int,
+        onStage: (String) -> Unit,
+    ): Pair<PageReadiness.ReadinessVerdict, Boolean> {
+        val startMs = SystemClock.elapsedRealtime()
+        val budgetMs = maxWaitMs.coerceAtLeast(READINESS_POLL_MS)
+        var prevSnap: PageReadiness.ReadinessSnapshot? = null
+        var stablePolls = 0
+        var lastVerdict = PageReadiness.ReadinessVerdict.WAITING_DOCUMENT
+        var lastStage = ""
+        while (SystemClock.elapsedRealtime() - startMs < budgetMs) {
+            val raw = unquote(evalJs(wv, PageReadiness.JS_READINESS_STATE))
+            val snap = PageReadiness.parseSnapshot(raw)
+            if (snap != null) {
+                stablePolls = if (PageReadiness.isStableStep(prevSnap, snap)) stablePolls + 1 else 0
+                prevSnap = snap
+                val elapsed = SystemClock.elapsedRealtime() - startMs
+                lastVerdict = PageReadiness.evaluate(snap, getProgress(), stablePolls, elapsed)
+                if (lastVerdict == PageReadiness.ReadinessVerdict.READY) break
+                if (lastVerdict.stageLabel != lastStage) {
+                    lastStage = lastVerdict.stageLabel
+                    onStage(lastStage)
+                }
+            }
+            delay(READINESS_POLL_MS)
+        }
+        waitForFontsAndFrames(wv)
+        val remaining = budgetMs - (SystemClock.elapsedRealtime() - startMs)
+        val paintBudget = remaining.coerceIn(PAINT_MIN_WAIT_MS, PAINT_MAX_WAIT_MS)
+        val blank = waitForNonBlankPaint(wv, paintBudget, onStage)
+        return lastVerdict to blank
+    }
+
+    /** Read one instant readiness snapshot without waiting. */
+    suspend fun probeReadiness(wv: WebView): PageReadiness.ReadinessSnapshot? =
+        PageReadiness.parseSnapshot(unquote(evalJs(wv, PageReadiness.JS_READINESS_STATE)))
+
+    private suspend fun waitForNonBlankPaint(
+        wv: WebView,
+        maxWaitMs: Long,
+        onStage: (String) -> Unit,
+    ): Boolean {
+        val startMs = SystemClock.elapsedRealtime()
+        var announced = false
+        var blank = true
+        while (SystemClock.elapsedRealtime() - startMs < maxWaitMs) {
+            blank = WebViewCapture.isCurrentFrameBlank(wv)
+            if (!blank) break
+            if (!announced) {
+                announced = true
+                onStage("Waiting for paint…")
+            }
+            delay(PAINT_POLL_MS)
+        }
+        return blank
     }
 
     suspend fun captureShot(

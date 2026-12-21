@@ -88,6 +88,9 @@ class AuditEngine(
         private const val PERCENT_MULT = 100
         private const val SHOT_SUFFIX_MOD = 10_000L
         private const val WAIT_IDLE_MS = 900L
+        private const val MANUAL_READY_WAIT_MS = 10_000L
+        private const val READY_MIN_BUDGET_MS = 12_000L
+        private const val READY_MAX_BUDGET_MS = 20_000L
         private const val HTTP_ERR_MIN = 400
     }
 
@@ -117,7 +120,11 @@ class AuditEngine(
     private var sslError: String? = null
     private var loadError: String? = null
     private var requestedUrl: String? = null
+    private var waitingForUrl: String? = null
     private var redirectedTo: String? = null
+    @Volatile private var pageProgress: Int = 0
+    @Volatile private var hasSeenPageStart: Boolean = false
+    @Volatile private var lastLoadFinished: Boolean = false
     private val widthFindings = LinkedHashMap<String, Finding>()
     private var motionReport: MotionReport? = null
     private var deepHealth: DeepHealthReport? = null
@@ -156,6 +163,21 @@ class AuditEngine(
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                 addConsole(mapConsoleLevel(msg.messageLevel()), msg.message(), msg.sourceId(), msg.lineNumber())
                 return true
+            }
+
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                pageProgress = newProgress.coerceIn(0, PERCENT_MULT)
+                if (loadWaiter != null || state.phase == Phase.LOADING) {
+                    val stage = if (pageProgress < PERCENT_MULT) {
+                        "Loading page ($pageProgress%)…"
+                    } else {
+                        "Checking page readiness…"
+                    }
+                    if (state.loadProgress != pageProgress || state.loadStage != stage) {
+                        state = state.copy(loadProgress = pageProgress, loadStage = stage)
+                        onUpdate(state)
+                    }
+                }
             }
         }
         wv.setOnScrollChangeListener { _, _, scrollY, _, _ ->
@@ -358,6 +380,13 @@ class AuditEngine(
     }
 
     private fun persistentClient(): WebViewClient = object : WebViewClient() {
+        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+            if (url != "about:blank" || requestedUrl == "about:blank") {
+                hasSeenPageStart = true
+                pageProgress = 0
+            }
+        }
+
         override fun onPageFinished(view: WebView?, finishedUrl: String?) {
             val isManual = state.phase == Phase.MANUAL
             if (!isManual && finishedUrl != null && isRedirected(finishedUrl)) {
@@ -371,7 +400,14 @@ class AuditEngine(
             if (isManual && !finishedUrl.isNullOrBlank()) {
                 queueManualPageCapture(finishedUrl)
             }
-            loadWaiter?.let { if (it.isActive) it.complete(Unit) }
+            val expected = waitingForUrl
+            val spuriousBlank = finishedUrl == "about:blank" && expected != "about:blank"
+            val staleFinish = !hasSeenPageStart && finishedUrl != null &&
+                expected != null && !sameTarget(expected, finishedUrl)
+            if (!spuriousBlank && !staleFinish) {
+                lastLoadFinished = true
+                loadWaiter?.let { if (it.isActive) it.complete(Unit) }
+            }
         }
 
         private fun isRedirected(finishedUrl: String): Boolean {
@@ -467,7 +503,24 @@ class AuditEngine(
         try {
             push(TranscriptEntry(elapsed(), "load", note = url))
             val firstWidth = configuredWidths.firstOrNull() ?: Width.W360
-            loadAndSettle(wv, url, firstWidth)
+            val initialLoad = loadAndSettle(wv, url, firstWidth)
+            if (initialLoad.outcome == PageReadiness.LoadOutcome.TIMED_OUT && initialLoad.blankFrame) {
+                val secs = loadTimeoutMs / MS_PER_SECOND
+                val msg = "Timed out after ${secs}s before page rendered — retry or raise Load timeout in Settings."
+                push(TranscriptEntry(elapsed(), "load-timeout", note = msg, ok = false))
+                setPhase(Phase.ERROR, msg)
+                return
+            }
+            if (initialLoad.outcome == PageReadiness.LoadOutcome.SLOW_LOADED) {
+                addFinding(
+                    Finding(
+                        id = "load-slow",
+                        dim = Score.DIM_STATE,
+                        severity = Severity.WARN,
+                        message = initialLoad.detail ?: "Page loaded slowly; background requests were still active",
+                    ),
+                )
+            }
             push(observeOverflow())
             val broken = mutableListOf<BrokenLink>()
             if (mode == RunMode.MANUAL) {
@@ -507,8 +560,9 @@ class AuditEngine(
         inspectDeepHealth(wv, firstWidthDp)
         captureAllWidths(wv, url, shotsDir)
         val homeShot = "w${firstWidthDp}.png"
+        val savedHomeShot = state.shots.firstOrNull { it.name == homeShot }?.name
         capturedPageKeys.add(SiteCrawler.pageVisitKey(url))
-        sessionPages += buildPageSummary(url, 0, wv.title, shotName = homeShot, source = "auto")
+        sessionPages += buildPageSummary(url, 0, wv.title, shotName = savedHomeShot, source = "auto")
         state = state.copy(crawledPages = sessionPages.toList())
         onUpdate(state)
         runWalker(wv)
@@ -563,8 +617,19 @@ class AuditEngine(
             push(TranscriptEntry(elapsed(), "crawl", note = "[$pageNum/${targets.size}] ${pathOf(nextUrl)}"))
             lastHttpStatus = null
             httpError = null
-            loadAndSettle(wv, nextUrl, Width.W390)
-            captureAndRecordPage(wv, nextUrl, shotsDir, Width.W390, pageNum, "auto", 1)
+            sslError = null
+            loadError = null
+            redirectedTo = null
+            val loadRes = loadAndSettle(wv, nextUrl, Width.W390)
+            if (!loadRes.isUsable && loadRes.blankFrame) {
+                val note = "${pathOf(nextUrl)} — timed out / blank (screenshot skipped)"
+                push(TranscriptEntry(elapsed(), "crawl-skip", note = note, ok = false))
+                sessionPages += buildPageSummary(nextUrl, 1, wv.title, shotName = null, source = "auto")
+                state = state.copy(crawledPages = sessionPages.toList())
+                onUpdate(state)
+            } else {
+                captureAndRecordPage(wv, nextUrl, shotsDir, Width.W390, pageNum, "auto", 1)
+            }
         }
         SiteCrawler.crossPageFindings(sessionPages, broken).forEach { addFinding(it) }
     }
@@ -609,7 +674,19 @@ class AuditEngine(
         if (!capturedPageKeys.add(key)) return
         val width = Width.fromDp(widthDp) ?: Width.W390
         val pageNum = sessionPages.size + 1
-        EngineOps.waitForFontsAndFrames(wv)
+        val (_, blank) = EngineOps.waitForPageReady(
+            wv = wv,
+            maxWaitMs = MANUAL_READY_WAIT_MS,
+            getProgress = { pageProgress },
+            onStage = { updateLoadStage(it) },
+        )
+        updateLoadStage(null)
+        if (blank) {
+            capturedPageKeys.remove(key)
+            val label = SiteCrawler.pageLabel(state.url, url)
+            push(TranscriptEntry(elapsed(), "screen-skip", note = "$label still blank (will retry)", ok = false))
+            return
+        }
         captureAndRecordPage(wv, url, shotsDir, width, pageNum, "manual", 0)
     }
 
@@ -637,6 +714,7 @@ class AuditEngine(
             recordShot(shotName, out, width.dp, res.method)
             shotName
         } else {
+            if (res.isBlank && source == "manual") capturedPageKeys.remove(SiteCrawler.pageVisitKey(pageUrl))
             null
         }
         val deepFindings = pageDeep?.let { DeepAuditJs.toFindings(it, width.dp) }.orEmpty()
@@ -644,30 +722,39 @@ class AuditEngine(
         sessionPages += buildPageSummary(pageUrl, depth, wv.title, pageDeep, pageOwnFindings, savedName, source)
         state = state.copy(crawledPages = sessionPages.toList())
         val label = SiteCrawler.pageLabel(state.url, pageUrl)
-        push(TranscriptEntry(elapsed(), if (source == "manual") "screen" else "shot", note = "$label (${res.method})"))
+        val kind = if (source == "manual") "screen" else "shot"
+        val note = if (res.ok) "$label (${res.method})" else "$label — skipped (${res.error ?: "capture failed"})"
+        push(TranscriptEntry(elapsed(), kind, note = note, ok = res.ok))
         onUpdate(state)
     }
 
     private suspend fun captureAllWidths(wv: WebView, url: String, shotsDir: File) {
         for (width in configuredWidths) {
+            var loadOk = true
             if (width.dp != state.widthDp) {
-                loadAndSettle(wv, url, width)
-                if (width.dp > Width.W390.dp) delay(WIDTH_SETTLE_MS)
+                val loadRes = loadAndSettle(wv, url, width)
+                loadOk = loadRes.isUsable || !loadRes.blankFrame
+                if (width.dp > Width.W390.dp && loadOk) delay(WIDTH_SETTLE_MS)
             }
-            runChecks(wv, width)
-            if (width == configuredWidths.firstOrNull()) inspectMotion3d(wv, measureFps = true)
-            val name = "w${width.dp}.png"
-            val out = File(shotsDir, name)
-            setPhase(Phase.CAPTURING)
-            val maxBands = if (width.isDesktop) {
-                WebViewCapture.DESKTOP_MAX_SCROLLS
+            if (!loadOk) {
+                push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", "skipped (timed out / blank)", ok = false))
             } else {
-                WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS
+                runChecks(wv, width)
+                if (width == configuredWidths.firstOrNull()) inspectMotion3d(wv, measureFps = true)
+                val name = "w${width.dp}.png"
+                val out = File(shotsDir, name)
+                setPhase(Phase.CAPTURING)
+                val maxBands = if (width.isDesktop) {
+                    WebViewCapture.DESKTOP_MAX_SCROLLS
+                } else {
+                    WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS
+                }
+                val res = EngineOps.captureShot(wv, ShotMode.Full, out, maxBands = maxBands)
+                if (res.ok) recordShot(name, out, width.dp, res.method)
+                state = state.copy(capturedWidths = state.capturedWidths + width.dp)
+                val note = if (res.ok) "saved (${res.method})" else "skipped (${res.error ?: "blank/failed"})"
+                push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", note, ok = res.ok))
             }
-            val res = EngineOps.captureShot(wv, ShotMode.Full, out, maxBands = maxBands)
-            if (res.ok) recordShot(name, out, width.dp, res.method)
-            state = state.copy(capturedWidths = state.capturedWidths + width.dp)
-            push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", "saved (${res.method})"))
         }
     }
 
@@ -783,22 +870,54 @@ class AuditEngine(
     private suspend fun executeWebCommand(wv: WebView, cmd: ParsedCommand): Boolean = when (cmd) {
         is ParsedCommand.Open -> openFromTerminal(wv, cmd.url)
         ParsedCommand.Reload -> {
-            reloadAndWait(wv)
-            okOutput("Reloaded & settled")
+            val res = reloadAndWait(wv)
+            val msg = if (res.isUsable) {
+                "Reloaded & ready"
+            } else {
+                "Reload incomplete: ${res.detail ?: res.verdict.stageLabel}"
+            }
+            appendTerminal(msg, ok = res.isUsable)
+            res.isUsable
         }
         ParsedCommand.WaitLoad -> {
-            EngineOps.waitForFontsAndFrames(wv)
-            okOutput("Page settled (fonts + frames ready)")
+            val (verdict, blank) = EngineOps.waitForPageReady(
+                wv = wv,
+                maxWaitMs = loadTimeoutMs.coerceAtMost(READY_MAX_BUDGET_MS),
+                getProgress = { pageProgress },
+                onStage = { updateLoadStage(it) },
+            )
+            updateLoadStage(null)
+            val ready = !blank && verdict == PageReadiness.ReadinessVerdict.READY
+            val msg = if (ready) {
+                "Page loaded & painted (DOM, media & frames ready)"
+            } else {
+                "Page not fully ready (${verdict.stageLabel}, blank=$blank)"
+            }
+            appendTerminal(msg, ok = ready)
+            ready
         }
         ParsedCommand.WaitIdle -> {
             delay(WAIT_IDLE_MS)
-            EngineOps.waitForFontsAndFrames(wv)
-            okOutput("Idle wait complete")
+            val (_, blank) = EngineOps.waitForPageReady(
+                wv = wv,
+                maxWaitMs = MANUAL_READY_WAIT_MS,
+                getProgress = { pageProgress },
+                onStage = { updateLoadStage(it) },
+            )
+            updateLoadStage(null)
+            appendTerminal(if (!blank) "Idle wait complete" else "Page still blank after idle wait", ok = !blank)
+            !blank
         }
         is ParsedCommand.Resize -> {
             switchWidth(cmd.widthDp)
-            reloadAndWait(wv)
-            okOutput("Resized & settled at ${cmd.widthDp}dp")
+            val res = reloadAndWait(wv)
+            val msg = if (res.isUsable) {
+                "Resized & settled at ${cmd.widthDp}dp"
+            } else {
+                "Resized to ${cmd.widthDp}dp, but load incomplete: ${res.detail ?: res.verdict.stageLabel}"
+            }
+            appendTerminal(msg, ok = res.isUsable)
+            res.isUsable
         }
         ParsedCommand.Back -> okOutput(if (goBackInPage()) "Went back" else "No page history")
         ParsedCommand.Forward -> {
@@ -873,13 +992,18 @@ class AuditEngine(
         state = state.copy(url = target)
         requestedUrl = target
         onUpdate(state)
-        loadAndWaitUrl(wv, target)
-        reportDirty = true
-        val ok = httpError == null && sslError == null && loadError == null
-        val detail = httpError ?: sslError ?: loadError
-        val msg = if (detail != null) "Loaded $target ($detail)" else "Loaded $target"
-        appendTerminal(msg, ok = ok)
-        return ok
+        loadAndWaitUrl(wv, target).let { loadRes ->
+            reportDirty = true
+            val ok = loadRes.isUsable && httpError == null && sslError == null && loadError == null
+            val detail = httpError ?: sslError ?: loadError ?: loadRes.detail
+            val msg = when {
+                ok -> "Loaded $target"
+                detail != null -> "Load issue for $target ($detail)"
+                else -> "Page did not finish rendering: $target"
+            }
+            appendTerminal(msg, ok = ok)
+            return ok
+        }
     }
 
     private fun resetPerPageState(clearFindings: Boolean, clearTransport: Boolean) {
@@ -911,20 +1035,11 @@ class AuditEngine(
         val id = state.auditId ?: ("a" + System.currentTimeMillis()).also { state = state.copy(auditId = it) }
         val dir = File(storageRoot, "$id/shots").apply { mkdirs() }
         if (currentShotsDir == null) currentShotsDir = dir
-        if (mode == ShotMode.Widths) {
-            var anyFailed = false
-            for (w in configuredWidths) {
-                loadAndSettle(wv, state.url, w)
-                val name = "${label ?: "w"}-${w.dp}.png"
-                val out = File(dir, name)
-                val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
-                if (res.ok) recordShot(name, out, w.dp, res.method) else anyFailed = true
-                appendTerminal(if (res.ok) "Saved $name (${res.method})" else "Failed $name: ${res.error}", ok = res.ok)
-            }
-            reportDirty = true
-            state = state.copy(phase = prevPhase)
-            onUpdate(state)
-            return !anyFailed
+        if (mode == ShotMode.Widths) return runWidthsShotCommand(wv, dir, label, prevPhase)
+        if (mode !is ShotMode.Element && pageProgress < PERCENT_MULT) {
+            appendTerminal("Waiting for page to finish loading ($pageProgress%)…")
+            EngineOps.waitForPageReady(wv, MANUAL_READY_WAIT_MS, { pageProgress }) { updateLoadStage(it) }
+            updateLoadStage(null)
         }
         val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
         val name = if (label != null) "$label.png" else "s${state.widthDp}-$suffix.png"
@@ -935,18 +1050,49 @@ class AuditEngine(
             WebViewCapture.DEFAULT_AUDIT_MAX_SCROLLS
         }
         val res = EngineOps.captureShot(wv, mode, out, maxBands = maxBands)
+        recordShotOutcome(name, out, res)
+        state = state.copy(phase = prevPhase)
+        onUpdate(state)
+        return res.ok
+    }
+
+    private suspend fun runWidthsShotCommand(wv: WebView, dir: File, label: String?, prevPhase: Phase): Boolean {
+        var anyFailed = false
+        for (w in configuredWidths) {
+            val loadRes = loadAndSettle(wv, state.url, w)
+            val name = "${label ?: "w"}-${w.dp}.png"
+            val out = File(dir, name)
+            val res = if (!loadRes.isUsable && loadRes.blankFrame) {
+                WebViewCapture.CaptureResult(ok = false, isBlank = true, error = loadRes.detail ?: "timed out")
+            } else {
+                EngineOps.captureShot(wv, ShotMode.Viewport, out)
+            }
+            if (res.ok) recordShot(name, out, w.dp, res.method) else anyFailed = true
+            val msg = if (res.ok) "Saved $name (${res.method})" else "Skipped $name: ${res.error}"
+            appendTerminal(msg, ok = res.ok)
+        }
+        reportDirty = true
+        state = state.copy(phase = prevPhase)
+        onUpdate(state)
+        return !anyFailed
+    }
+
+    private fun recordShotOutcome(name: String, out: File, res: WebViewCapture.CaptureResult) {
         if (res.ok) {
             recordShot(name, out, state.widthDp, res.method)
             reportDirty = true
             appendTerminal(
                 "Saved $name · ${res.widthPx}×${res.heightPx}px (${res.method}). Run `shots` to preview/save.",
             )
+        } else if (res.isBlank) {
+            appendTerminal(
+                "Shot skipped: page is still blank/white (not finished rendering). " +
+                    "Try `waitload` or raise Load timeout in Settings.",
+                ok = false,
+            )
         } else {
             appendTerminal("Shot failed: ${res.error}", ok = false)
         }
-        state = state.copy(phase = prevPhase)
-        onUpdate(state)
-        return res.ok
     }
 
     private suspend fun runTerminalCheck(wv: WebView, group: String): Boolean {
@@ -1015,17 +1161,27 @@ class AuditEngine(
             sslError = null
             loadError = null
             redirectedTo = null
-            loadAndWaitUrl(wv, u)
-            val width = Width.fromDp(state.widthDp) ?: Width.W390
-            val checkFindings = runChecks(wv, width)
-            val pd = inspectDeepHealth(wv, state.widthDp)
-            val deepFindings = pd?.let { DeepAuditJs.toFindings(it, state.widthDp) }.orEmpty()
-            val pageOwnFindings = (checkFindings + deepFindings).distinctBy { it.id }
-            pages += buildPageSummary(u, 1, wv.title, pd, pageOwnFindings)
-            state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
-            onUpdate(state)
-            val statusTxt = lastHttpStatus?.toString() ?: "—"
-            appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP $statusTxt")
+            val loadRes = loadAndWaitUrl(wv, u)
+            if (!loadRes.isUsable && loadRes.blankFrame) {
+                pages += buildPageSummary(u, 1, wv.title)
+                state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
+                onUpdate(state)
+                appendTerminal(
+                    "  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — skipped (timed out / blank)",
+                    ok = false,
+                )
+            } else {
+                val width = Width.fromDp(state.widthDp) ?: Width.W390
+                val checkFindings = runChecks(wv, width)
+                val pd = inspectDeepHealth(wv, state.widthDp)
+                val deepFindings = pd?.let { DeepAuditJs.toFindings(it, state.widthDp) }.orEmpty()
+                val pageOwnFindings = (checkFindings + deepFindings).distinctBy { it.id }
+                pages += buildPageSummary(u, 1, wv.title, pd, pageOwnFindings)
+                state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
+                onUpdate(state)
+                val statusTxt = lastHttpStatus?.toString() ?: "—"
+                appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP $statusTxt")
+            }
         }
         sessionPages.clear()
         sessionPages.addAll(pages)
@@ -1110,16 +1266,22 @@ class AuditEngine(
         return true
     }
 
-    private suspend fun loadAndSettle(wv: WebView, url: String, width: Width) {
+    private suspend fun loadAndSettle(wv: WebView, url: String, width: Width): PageReadiness.LoadResult {
         setPhase(Phase.LOADING)
         WebViewFactory.applyUserAgent(wv, width.isDesktop && desktopUaEnabled, defaultUserAgent)
-        state = state.copy(widthDp = width.dp, heightDp = width.defaultHeightDp, desktopMode = width.isDesktop)
+        state = state.copy(
+            widthDp = width.dp,
+            heightDp = width.defaultHeightDp,
+            desktopMode = width.isDesktop,
+            loadProgress = 0,
+            loadStage = "Connecting…",
+        )
         onUpdate(state)
         delay(SETTLE_MS)
-        loadAndWaitUrl(wv, url)
+        return loadAndWaitUrl(wv, url)
     }
 
-    private suspend fun loadAndWaitUrl(wv: WebView, url: String) {
+    private suspend fun loadAndWaitUrl(wv: WebView, url: String): PageReadiness.LoadResult {
         val current = wv.url.orEmpty()
         if (current.isNotEmpty() && SiteCrawler.isSameDocumentHashChange(current, url)) {
             val frag = runCatching { URI(url).rawFragment }.getOrNull().orEmpty()
@@ -1127,25 +1289,96 @@ class AuditEngine(
             requestedUrl = url
             EngineOps.evalJs(wv, "window.location.hash='#$safe'; 'ok';")
             delay(HASH_SETTLE_MS)
-            EngineOps.waitForFontsAndFrames(wv)
-            return
+            val (verdict, blank) = EngineOps.waitForPageReady(
+                wv = wv,
+                maxWaitMs = MANUAL_READY_WAIT_MS,
+                getProgress = { pageProgress },
+                onStage = { updateLoadStage(it) },
+            )
+            updateLoadStage(null)
+            return PageReadiness.LoadResult(
+                outcome = if (blank) PageReadiness.LoadOutcome.TIMED_OUT else PageReadiness.LoadOutcome.LOADED,
+                verdict = verdict,
+                blankFrame = blank,
+            )
         }
-        val waiter = CompletableDeferred<Unit>()
-        loadWaiter = waiter
-        requestedUrl = url
-        wv.loadUrl(url)
-        withTimeoutOrNull(loadTimeoutMs) { waiter.await() }
-        loadWaiter = null
-        EngineOps.waitForFontsAndFrames(wv)
+        return awaitNavigationAndReady(wv, url) { wv.loadUrl(url) }
     }
 
-    private suspend fun reloadAndWait(wv: WebView) {
+    private suspend fun reloadAndWait(wv: WebView): PageReadiness.LoadResult =
+        awaitNavigationAndReady(wv, wv.url ?: state.url) { wv.reload() }
+
+    private suspend fun awaitNavigationAndReady(
+        wv: WebView,
+        targetUrl: String,
+        trigger: () -> Unit,
+    ): PageReadiness.LoadResult {
+        val startMs = SystemClock.elapsedRealtime()
         val waiter = CompletableDeferred<Unit>()
         loadWaiter = waiter
-        wv.reload()
-        withTimeoutOrNull(loadTimeoutMs) { waiter.await() }
+        requestedUrl = targetUrl
+        waitingForUrl = targetUrl
+        hasSeenPageStart = false
+        lastLoadFinished = false
+        pageProgress = 0
+        updateLoadStage("Connecting…")
+        trigger()
+        val finishedInTime = withTimeoutOrNull(loadTimeoutMs) { waiter.await() } != null
         loadWaiter = null
-        EngineOps.waitForFontsAndFrames(wv)
+        waitingForUrl = null
+        val err = sslError ?: loadError
+        val elapsedSoFar = SystemClock.elapsedRealtime() - startMs
+        if (err != null) {
+            updateLoadStage(null)
+            val blank = WebViewCapture.isCurrentFrameBlank(wv)
+            return PageReadiness.LoadResult(
+                outcome = PageReadiness.LoadOutcome.ERROR,
+                verdict = PageReadiness.ReadinessVerdict.WAITING_DOCUMENT,
+                blankFrame = blank,
+                elapsedMs = elapsedSoFar,
+                detail = err,
+            )
+        }
+        val remaining = (loadTimeoutMs - elapsedSoFar).coerceIn(READY_MIN_BUDGET_MS, READY_MAX_BUDGET_MS)
+        val (verdict, blank) = EngineOps.waitForPageReady(wv, remaining, { pageProgress }) { updateLoadStage(it) }
+        updateLoadStage(null)
+        val totalElapsed = SystemClock.elapsedRealtime() - startMs
+        val hasContent = EngineOps.probeReadiness(wv)?.hasVisibleContent == true
+        return classifyLoadResult(finishedInTime, lastLoadFinished, verdict, blank, hasContent, totalElapsed)
+    }
+
+    @Suppress("LongParameterList")
+    private fun classifyLoadResult(
+        finishedInTime: Boolean,
+        loadFinished: Boolean,
+        verdict: PageReadiness.ReadinessVerdict,
+        blank: Boolean,
+        hasContent: Boolean,
+        elapsedMs: Long,
+    ): PageReadiness.LoadResult = when {
+        !blank && finishedInTime && loadFinished && verdict == PageReadiness.ReadinessVerdict.READY ->
+            PageReadiness.LoadResult(PageReadiness.LoadOutcome.LOADED, verdict, false, elapsedMs)
+        !blank && hasContent ->
+            PageReadiness.LoadResult(
+                PageReadiness.LoadOutcome.SLOW_LOADED,
+                verdict,
+                false,
+                elapsedMs,
+                detail = "Page rendered slowly (${elapsedMs / MS_PER_SECOND}s); background requests may still run",
+            )
+        else ->
+            PageReadiness.LoadResult(
+                PageReadiness.LoadOutcome.TIMED_OUT,
+                verdict,
+                blank,
+                elapsedMs,
+                detail = "Timed out after ${elapsedMs / MS_PER_SECOND}s (${verdict.stageLabel})",
+            )
+    }
+
+    private fun updateLoadStage(stage: String?) {
+        state = state.copy(loadStage = stage, loadProgress = if (stage == null) PERCENT_MULT else pageProgress)
+        onUpdate(state)
     }
 
     private suspend fun textZoomPass(wv: WebView) {

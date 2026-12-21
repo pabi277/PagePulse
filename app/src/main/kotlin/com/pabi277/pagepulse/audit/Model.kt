@@ -130,6 +130,8 @@ data class AuditRunState(
     val terminalBusy: Boolean = false,
     val queuedCommands: Int = 0,
     val reportSyncing: Boolean = false,
+    val loadProgress: Int = 0,
+    val loadStage: String? = null,
     val shots: List<ShotRecord> = emptyList(),
     val error: String? = null,
     val findings: List<Finding> = emptyList(),

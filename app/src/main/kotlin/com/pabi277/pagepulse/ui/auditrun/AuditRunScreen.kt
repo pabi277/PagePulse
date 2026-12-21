@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetValue
@@ -74,6 +75,8 @@ import kotlinx.coroutines.launch
 
 private const val PEEK_HEIGHT_DONE_DP = 192
 private const val PEEK_HEIGHT_DEFAULT_DP = 92
+private const val PROGRESS_MAX_FLOAT = 100f
+private const val PROGRESS_MAX_INT = 100
 
 /**
  * Full-screen live website inspector with ONE persistent hoisted WebView
@@ -252,6 +255,18 @@ private fun StageOverlayContainer(
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
+        if (state.phase == Phase.LOADING || state.loadStage != null) {
+            if (state.loadProgress in 1 until PROGRESS_MAX_INT) {
+                LinearProgressIndicator(
+                    progress = { state.loadProgress / PROGRESS_MAX_FLOAT },
+                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
+                )
+            }
+        }
         AnimatedVisibility(
             visible = showWidthPicker,
             enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
@@ -526,7 +541,7 @@ private fun peekMetaLine(state: AuditRunState): String {
 }
 
 private fun phaseLabel(state: AuditRunState): String = when (state.phase) {
-    Phase.LOADING -> "Loading page…"
+    Phase.LOADING -> state.loadStage ?: "Loading page…"
     Phase.MANUAL -> "Manual watch — take your time"
     Phase.WALKING -> "Walking the page (safe steps only)…"
     Phase.CAPTURING -> "Capturing at ${state.widthDp} dp…"
