@@ -91,13 +91,14 @@ class ReportBuilderTest {
         assertTrue(html.contains("(+12)"))
         assertTrue(html.contains("+ hygiene-meta-desc")) // new since last run
         assertTrue(html.contains("− stale-finding")) // fixed
-        assertTrue(html.contains("1 unchanged"))
+        assertTrue(html.contains("2 unchanged")) // overflow-360 + motion-no-reduced
     }
 
     @Test
     fun `no previous audit means no diff section`() {
         val html = ReportBuilder.build(input(previous = null))
-        assertFalse(html.contains("Fix-Diff"))
+        assertFalse(html.contains("Fix-Diff vs previous audit"))
+        assertFalse(html.contains("diff-score"))
         val diff = ReportBuilder.diff(defaultFindings, null)
         assertTrue(diff == null)
     }

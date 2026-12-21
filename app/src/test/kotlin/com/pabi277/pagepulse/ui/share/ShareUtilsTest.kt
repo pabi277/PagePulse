@@ -19,27 +19,36 @@ class ShareUtilsTest {
         File(RuntimeEnvironment.getApplication().filesDir, "audits/$id").apply { mkdirs() }
 
     @Test
-    fun `share zip requires the artifact`() {
+    fun `negative lookups return false without the artifacts`() {
         val context = RuntimeEnvironment.getApplication()
         assertFalse(ShareUtils.shareAuditZip(context, "missing-audit"))
-        val audit = auditDir("with-zip")
-        File(audit, "report.zip").writeBytes(byteArrayOf(0x50, 0x4b, 0x03, 0x04))
-        assertTrue(ShareUtils.shareAuditZip(context, "with-zip"))
-        val next = shadowOf(context).nextStartedActivity
-        assertTrue(next.action == Intent.ACTION_SEND)
-        assertTrue(next.type == "application/zip")
+        assertFalse(ShareUtils.openAuditReport(context, "missing-audit"))
     }
 
     @Test
-    fun `open report requires report html`() {
+    fun `share zip and open report fire the right intents`() {
+        // Both positives live in ONE method: FileProvider caches its path
+        // strategy statically, and Robolectric uses a fresh dataDir per
+        // method — a second positive test would resolve against stale roots.
         val context = RuntimeEnvironment.getApplication()
-        assertFalse(ShareUtils.openAuditReport(context, "missing-audit"))
-        val audit = auditDir("with-report")
+        val audit = auditDir("with-artifacts")
+        File(audit, "report.zip").writeBytes(byteArrayOf(0x50, 0x4b, 0x03, 0x04))
         val shots = File(audit, "shots").apply { mkdirs() }
         File(shots, "report.html").writeText("<html></html>")
-        assertTrue(ShareUtils.openAuditReport(context, "with-report"))
-        val next = shadowOf(context).nextStartedActivity
-        assertTrue(next.action == Intent.ACTION_VIEW)
-        assertTrue(next.type == "text/html")
+
+        assertTrue(ShareUtils.shareAuditZip(context, "with-artifacts"))
+        val chooser = shadowOf(context).nextStartedActivity
+        assertTrue(chooser.action == Intent.ACTION_CHOOSER)
+        val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+        assertTrue(
+            send != null &&
+                send.action == Intent.ACTION_SEND &&
+                send.type == "application/zip",
+        )
+
+        assertTrue(ShareUtils.openAuditReport(context, "with-artifacts"))
+        val view = shadowOf(context).nextStartedActivity
+        assertTrue(view.action == Intent.ACTION_VIEW)
+        assertTrue(view.type == "text/html")
     }
 }
