@@ -36,4 +36,7 @@ complexity:
   # step (attach/start/cancel/capture/check/score…) — ~20 focused members, not
   # god-object sprawl; threshold raised instead of artificial extraction.
   TooManyFunctions:
+    # 22: AuditEngine ≈21 lifecycle/check members; ReportBuilder object
+    # holds 17 section builders (one function per report section).
     thresholdInClasses: 22
+    thresholdInObjects: 22

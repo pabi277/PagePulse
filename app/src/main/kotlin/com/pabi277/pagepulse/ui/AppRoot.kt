@@ -13,15 +13,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.material3.Text
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.RunMode
 import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
 import com.pabi277.pagepulse.ui.auditrun.AuditRunViewModel
 import com.pabi277.pagepulse.ui.home.HomeScreen
 import com.pabi277.pagepulse.ui.home.HomeViewModel
 import com.pabi277.pagepulse.ui.home.SharedSeed
+import com.pabi277.pagepulse.ui.share.ShareUtils
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
 
 /**
@@ -39,6 +42,7 @@ fun AppRoot(
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
 ) {
+    val context = LocalContext.current
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var consumedSeedId by remember { mutableStateOf(-1L) }
     // Fresh AuditRunViewModel per run: the key bumps AT navigation time so
@@ -82,6 +86,9 @@ fun AppRoot(
                 onClipboardUse = viewModel::onClipboardUse,
                 onClipboardDismiss = viewModel::onClipboardDismiss,
                 onOpenRecord = { record -> startRun(record.url, RunMode.SCRIPTED) },
+                onShareRecord = { record ->
+                    ShareUtils.shareAuditZip(context, record.id)
+                },
                 onDeleteRecord = viewModel::onDeleteRecord,
                 onRetryHistory = viewModel::refreshHistory,
                 modifier = modifier,
@@ -113,19 +120,31 @@ private fun AuditRunHost(
     LaunchedEffect(runVm) {
         runVm.events.collect { event ->
             when (event) {
-                AuditRunViewModel.Event.Finished,
-                AuditRunViewModel.Event.Cancelled,
-                -> onExit()
+                AuditRunViewModel.Event.Cancelled -> onExit()
             }
         }
     }
     val runState by runVm.state.collectAsState()
     AuditRunScreen(
         state = runState,
-        onBack = { runVm.cancel(); onExit() },
+        onBack = {
+            // Back on a finished/failed run just returns home; an active
+            // run is cancelled first.
+            if (runState.phase == Phase.DONE ||
+                runState.phase == Phase.ERROR ||
+                runState.phase == Phase.CANCELLED
+            ) {
+                onExit()
+            } else {
+                runVm.cancel()
+                onExit()
+            }
+        },
         onCancel = runVm::cancel,
         onFinishManual = runVm::finishManual,
         onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
+        onOpenReport = { runVm.openReport() },
+        onShareReport = { runVm.shareReport() },
         modifier = modifier,
     )
     // Kick off once composition has created the WebView (attach flushes

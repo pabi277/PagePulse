@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +54,8 @@ fun AuditRunScreen(
     onCancel: () -> Unit,
     onFinishManual: () -> Unit,
     onWebViewReady: (WebView) -> Unit,
+    onOpenReport: () -> Unit = {},
+    onShareReport: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -81,20 +84,35 @@ fun AuditRunScreen(
             if (state.phase == Phase.MANUAL) {
                 ManualBody(onFinishManual, onWebViewReady)
             } else {
-                ScriptedBody(state, onWebViewReady)
+                ScriptedBody(state, onWebViewReady, onOpenReport, onShareReport)
             }
         }
     }
 }
 
 @Composable
-private fun ScriptedBody(state: AuditRunState, onWebViewReady: (WebView) -> Unit) {
+private fun ScriptedBody(
+    state: AuditRunState,
+    onWebViewReady: (WebView) -> Unit,
+    onOpenReport: () -> Unit,
+    onShareReport: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
         PhaseHeader(state)
+        if (state.phase == Phase.DONE && state.reportReady) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(onClick = onOpenReport) { Text("Open report") }
+                Button(onClick = onShareReport) { Text("Share report") }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
         TranscriptList(state.transcript)
         HorizontalDivider()
         AndroidView(

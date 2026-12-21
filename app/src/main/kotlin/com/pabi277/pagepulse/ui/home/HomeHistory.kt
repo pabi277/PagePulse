@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -27,10 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.pabi277.pagepulse.data.AuditRecord
 import com.pabi277.pagepulse.data.UrlValidator
@@ -95,6 +99,7 @@ internal fun HistoryList(
     records: List<AuditRecord>,
     onOpenRecord: (AuditRecord) -> Unit,
     onDeleteRecord: (AuditRecord) -> Unit,
+    onShareRecord: (AuditRecord) -> Unit = {},
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         Text(
@@ -111,8 +116,14 @@ internal fun HistoryList(
             items(records, key = { it.id }) { record ->
                 SwipeToDeleteItem(
                     onDelete = { onDeleteRecord(record) },
+
                 ) {
-                    HistoryRow(record = record, onClick = { onOpenRecord(record) })
+                    HistoryRow(
+                        record = record,
+                        onClick = { onOpenRecord(record) },
+                        onShare = { onShareRecord(record) },
+                        shareEnabled = hasReport(record),
+                    )
                 }
             }
         }
@@ -154,7 +165,12 @@ private fun SwipeToDeleteItem(onDelete: () -> Unit, content: @Composable () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HistoryRow(record: AuditRecord, onClick: () -> Unit) {
+private fun HistoryRow(
+    record: AuditRecord,
+    onClick: () -> Unit,
+    onShare: () -> Unit,
+    shareEnabled: Boolean,
+) {
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -180,12 +196,30 @@ private fun HistoryRow(record: AuditRecord, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(8.dp))
             ScoreChip(record.feelScore)
+            if (shareEnabled) {
+                IconButton(onClick = onShare) {
+                    Icon(
+                        Icons.Default.Share,
+                        contentDescription = "Share report",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Icon(
                 Icons.Default.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** True when this audit has a packaged report.zip on disk. */
+@Composable
+private fun hasReport(record: AuditRecord): Boolean {
+    val context = LocalContext.current
+    return remember(record.id) {
+        File(File(context.filesDir, "audits"), "${record.id}/report.zip").exists()
     }
 }
 

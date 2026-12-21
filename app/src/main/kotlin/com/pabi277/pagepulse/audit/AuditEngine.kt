@@ -11,9 +11,17 @@ import android.webkit.WebViewClient
 import com.pabi277.pagepulse.audit.checks.ChecksJs
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.Score
+import com.pabi277.pagepulse.data.AuditIndex
+import com.pabi277.pagepulse.audit.report.ScoreCardRenderer
+import com.pabi277.pagepulse.audit.report.ReportTransport
+import com.pabi277.pagepulse.audit.report.ReportPackager
+import com.pabi277.pagepulse.audit.report.ReportInput
+import com.pabi277.pagepulse.audit.report.ReportBuilder
+import com.pabi277.pagepulse.audit.report.PreviousAudit
 import com.pabi277.pagepulse.audit.checks.Severity
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CompletableDeferred
@@ -196,7 +204,7 @@ class AuditEngine(
                     ),
                 )
             }
-            finalizeScore(shotsDir)
+            finalizeScore(shotsDir, wv.title)
             setPhase(Phase.DONE)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -378,8 +386,8 @@ class AuditEngine(
         }
     }
 
-    /** Merge width findings + transport/console signals → score + JSON. */
-    private fun finalizeScore(shotsDir: File) {
+    /** Merge width findings + transport/console signals → score + report suite. */
+    private fun finalizeScore(shotsDir: File, pageTitle: String?) {
         val all = LinkedHashMap<String, Finding>()
         widthFindings.values.forEach { all.putIfAbsent(it.id, it) }
         redirectedTo?.let { rt ->
@@ -417,12 +425,54 @@ class AuditEngine(
         }
         val findings = all.values.toList()
         val result = Score.compute(findings)
-        state = state.copy(findings = findings, score = result.total)
-        onUpdate(state)
-        runCatching {
+        // Phase 5 report suite: findings.json + report.html + score-card.png
+        // + report.zip. Any failure leaves reportReady false (no share
+        // buttons) but never kills an otherwise-finished audit.
+        val artifactsOk = runCatching {
             File(shotsDir, "findings.json").writeText(findingsJson.encodeToString(findings))
-        }
+            val auditDir = shotsDir.parentFile ?: error("shots dir has no parent")
+            val input = ReportInput(
+                url = state.url,
+                pageTitle = pageTitle,
+                createdAtEpochMs = System.currentTimeMillis(),
+                score = result,
+                findings = findings,
+                shotNames = Width.entries.map { "w${it.dp}.png" },
+                transport = ReportTransport(
+                    httpError = httpError,
+                    redirectedTo = redirectedTo,
+                    sslError = sslError,
+                    consoleErrors = consoleErrors.toList(),
+                ),
+                previous = findPrevious(),
+            )
+            File(shotsDir, "report.html").writeText(ReportBuilder.build(input))
+            ScoreCardRenderer.render(input, File(shotsDir, "score-card.png"))
+            ReportPackager.packageAudit(auditDir)
+        }.isSuccess
+        state = state.copy(
+            findings = findings,
+            score = result.total,
+            reportReady = artifactsOk,
+        )
+        onUpdate(state)
     }
+
+    /** Previous audit of the same URL (Fix-Diff baseline); tolerant of junk. */
+    private fun findPrevious(): PreviousAudit? = runCatching {
+        val prev = AuditIndex(storageRoot).read()
+            .firstOrNull { it.id != state.auditId && sameTarget(it.url, state.url) }
+            ?: return@runCatching null
+        val prevFindings = File(File(storageRoot, prev.id), "shots/findings.json")
+        val ids = if (prevFindings.exists()) {
+            findingsJson.decodeFromString<List<Finding>>(prevFindings.readText())
+                .map { it.id }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        PreviousAudit(feelScore = prev.feelScore, findingIds = ids)
+    }.getOrNull()
 
     private fun sameTarget(a: String, b: String): Boolean {
         val strip = { u: String -> u.substringAfter("://").removePrefix("www.").trimEnd('/') }

@@ -1,0 +1,383 @@
+package com.pabi277.pagepulse.audit.report
+
+import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.ScoreResult
+import com.pabi277.pagepulse.audit.checks.Severity
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Transport/console signals folded into the report. */
+data class ReportTransport(
+    val httpError: String? = null,
+    val redirectedTo: String? = null,
+    val sslError: String? = null,
+    val consoleErrors: List<String> = emptyList(),
+)
+
+/** The previous audit of the same URL, for Fix-Diff. */
+data class PreviousAudit(
+    val feelScore: Int?,
+    val findingIds: Set<String>,
+)
+
+/** Everything the report needs — pure data, no Android types. */
+data class ReportInput(
+    val url: String,
+    val pageTitle: String?,
+    val createdAtEpochMs: Long,
+    val score: ScoreResult?,
+    val findings: List<Finding>,
+    val shotNames: List<String>,
+    val transport: ReportTransport,
+    val previous: PreviousAudit?,
+)
+
+/** Fix-Diff: which findings appeared vs the previous audit of this URL. */
+data class FindingDiff(
+    val added: List<Finding>,
+    val fixed: List<String>,
+    val kept: Int,
+    val previousScore: Int?,
+    val currentScore: Int?,
+) {
+    val scoreDelta: Int?
+        get() {
+            val p = previousScore ?: return null
+            val c = currentScore ?: return null
+            return c - p
+        }
+}
+
+/**
+ * Self-contained `report.html` generator (inline CSS + one small copy
+ * script — no network, no external assets). Also the plain-text
+ * "Copy summary for AI" block. Pure Kotlin: unit-testable off-device.
+ */
+object ReportBuilder {
+
+    private const val GOOD_TOTAL = 80
+    private const val MID_TOTAL = 60
+    private const val DIM_PCT_SCALE = 10
+    private const val PCT_MAX = 100
+    private const val CONSOLE_LINES = 5
+
+    /** Findings that are new / gone vs the previous audit (null → no diff). */
+    fun diff(current: List<Finding>, previous: PreviousAudit?): FindingDiff? {
+        previous ?: return null
+        val currentIds = current.map { it.id }.toSet()
+        val added = current.filter { it.id !in previous.findingIds }
+        val fixed = (previous.findingIds - currentIds).sorted()
+        val kept = currentIds.intersect(previous.findingIds).size
+        return FindingDiff(
+            added = added,
+            fixed = fixed,
+            kept = kept,
+            previousScore = previous.feelScore,
+            currentScore = null,
+        )
+    }
+
+    /** Plain-text summary for the clipboard (and the report's <pre>). */
+    fun aiSummary(input: ReportInput): String = buildString {
+        append("PagePulse audit summary\n")
+        append("URL: ").append(input.url).append('\n')
+        input.pageTitle?.takeIf { it.isNotBlank() }?.let {
+            append("Title: ").append(it).append('\n')
+        }
+        append("Date: ").append(formatDate(input.createdAtEpochMs)).append('\n')
+        val score = input.score
+        if (score != null) {
+            append("Feel Score: ").append(score.total).append("/100")
+            append(" (").append(dimsInline(score)).append(")\n")
+            if (score.motionGated) append("Motion gate: active (motion issues cap the score)\n")
+        }
+        val errors = input.findings.count { it.severity == Severity.ERROR }
+        val warns = input.findings.count { it.severity == Severity.WARN }
+        val infos = input.findings.count { it.severity == Severity.INFO }
+        append("Findings: ").append(errors).append(" error, ")
+            .append(warns).append(" warn, ").append(infos).append(" info\n")
+        for (severity in Severity.entries) {
+            val group = input.findings.filter { it.severity == severity }
+            if (group.isEmpty()) continue
+            append('\n').append(severity.name).append(":\n")
+            for (f in group) {
+                append("- [").append(f.id).append("] ").append(f.dim).append(": ")
+                    .append(f.message).append('\n')
+            }
+        }
+        diffFor(input)?.let { d ->
+            append("\nFix-Diff vs previous audit: ")
+            append(d.previousScore ?: "?").append(" → ").append(d.currentScore ?: input.score?.total ?: "?")
+            d.scoreDelta?.let { delta ->
+                append(" (").append(if (delta >= 0) "+" else "").append(delta).append(')')
+            }
+            append('\n')
+            append("New findings: ").append(d.added.size)
+                .append(", fixed: ").append(d.fixed.size).append('\n')
+        }
+        val t = input.transport
+        append("\nTransport: ")
+        append(
+            listOfNotNull(
+                t.httpError?.let { "HTTP $it" },
+                t.redirectedTo?.let { "redirected to $it" },
+                t.sslError?.let { "SSL error: $it" },
+            ).joinToString("; ").ifBlank { "ok" },
+        )
+        if (t.consoleErrors.isNotEmpty()) {
+            append(" · console: ").append(t.consoleErrors.size).append(" error(s)")
+        }
+        append('\n')
+        append("Screenshots: ").append(input.shotNames.joinToString(", ")).append('\n')
+    }
+
+    /** Diff with the current score filled in (shared by HTML + summary). */
+    private fun diffFor(input: ReportInput): FindingDiff? =
+        diff(input.findings, input.previous)?.copy(currentScore = input.score?.total)
+
+    /** The full self-contained HTML document. */
+    fun build(input: ReportInput): String {
+        val diff = diffFor(input)
+        return buildString {
+            append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+            append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+            append("<title>PagePulse report — ").append(esc(hostOf(input.url))).append("</title>")
+            append("<style>").append(CSS).append("</style></head><body>")
+            append(header(input))
+            append(scoreCard(input))
+            diff?.let { append(diffCard(it)) }
+            append(findingsSection(input.findings))
+            append(shotsSection(input))
+            append(transportSection(input.transport))
+            append(summaryCard(aiSummary(input)))
+            append(footer())
+            append("</body></html>")
+        }
+    }
+
+    // --- sections ---------------------------------------------------------
+
+    private fun header(input: ReportInput): String = buildString {
+        append("<header><div class=\"brand\">PagePulse</div>")
+        append("<h1>Audit report</h1>")
+        append("<div class=\"url\">").append(esc(input.url)).append("</div>")
+        input.pageTitle?.takeIf { it.isNotBlank() }?.let {
+            append("<div class=\"muted\">").append(esc(it)).append("</div>")
+        }
+        append("<div class=\"muted\">").append(formatDate(input.createdAtEpochMs))
+        append("</div></header>")
+    }
+
+    private fun scoreCard(input: ReportInput): String {
+        val score = input.score ?: return "<section class=\"card\"><h2>Feel Score</h2>" +
+            "<p class=\"muted\">Score unavailable for this run.</p></section>"
+        val totalClass = when {
+            score.total >= GOOD_TOTAL -> "total good"
+            score.total >= MID_TOTAL -> "total mid"
+            else -> "total low"
+        }
+        return buildString {
+            append("<section class=\"card\"><h2>Feel Score</h2>")
+            append("<div class=\"").append(totalClass).append("\">")
+            append(score.total).append("<span>/100</span></div>")
+            if (score.motionGated) {
+                append("<div class=\"gate\">Motion gate active — motion issues cap the score</div>")
+            }
+            append("<div class=\"dims\">")
+            for ((dim, value) in score.dims) {
+                val pct = (value * DIM_PCT_SCALE).toInt().coerceIn(0, PCT_MAX)
+                append("<div class=\"dim\"><span>").append(esc(dim)).append("</span>")
+                append("<div class=\"bar\"><i style=\"width:").append(pct).append("%\"></i></div>")
+                append("<b>").append(String.format(Locale.US, "%.1f", value)).append("</b></div>")
+            }
+            append("</div></section>")
+        }
+    }
+
+    private fun diffCard(diff: FindingDiff): String = buildString {
+        append("<section class=\"card\"><h2>Fix-Diff</h2>")
+        val delta = diff.scoreDelta
+        val deltaClass = when {
+            delta == null -> "muted"
+            delta > 0 -> "up"
+            delta < 0 -> "down"
+            else -> "muted"
+        }
+        append("<div class=\"diff-score\">")
+        append(diff.previousScore ?: "?").append(" → ").append(diff.currentScore ?: "?")
+        delta?.let {
+            append(" <span class=\"").append(deltaClass).append("\">(")
+            append(if (it >= 0) "+" else "").append(it).append(")</span>")
+        }
+        append("</div>")
+        append("<div class=\"diff-counts\"><span class=\"up\">+")
+        append(diff.added.size).append(" new</span> ")
+        append("<span class=\"down\">−").append(diff.fixed.size).append(" fixed</span> ")
+        append("<span class=\"muted\">").append(diff.kept).append(" unchanged</span></div>")
+        if (diff.added.isNotEmpty()) {
+            append("<ul class=\"diff-list\">")
+            for (f in diff.added) {
+                append("<li class=\"added\">+ ").append(esc(f.id)).append(" — ")
+                    .append(esc(f.message)).append("</li>")
+            }
+            append("</ul>")
+        }
+        if (diff.fixed.isNotEmpty()) {
+            append("<ul class=\"diff-list\">")
+            for (id in diff.fixed) {
+                append("<li class=\"fixed\">− ").append(esc(id)).append("</li>")
+            }
+            append("</ul>")
+        }
+        append("</section>")
+    }
+
+    private fun findingsSection(findings: List<Finding>): String = buildString {
+        append("<section class=\"card\"><h2>Findings</h2>")
+        if (findings.isEmpty()) {
+            append("<p class=\"muted\">No findings — the page is clean.</p></section>")
+            return@buildString
+        }
+        for (severity in Severity.entries) {
+            val group = findings.filter { it.severity == severity }
+            if (group.isEmpty()) continue
+            append("<h3 class=\"sev-").append(severity.name.lowercase(Locale.US))
+            append("\">").append(severity.name).append(" · ").append(group.size).append("</h3>")
+            append("<ul class=\"findings\">")
+            for (f in group) {
+                append("<li><code>").append(esc(f.id)).append("</code>")
+                append("<span class=\"pill\">").append(esc(f.dim)).append("</span>")
+                append(esc(f.message))
+                f.widthDp?.let { append(" <span class=\"muted\">@").append(it).append("dp</span>") }
+                append("</li>")
+            }
+            append("</ul>")
+        }
+        append("</section>")
+    }
+
+    private fun shotsSection(input: ReportInput): String = buildString {
+        append("<section class=\"card\"><h2>Screenshots</h2><div class=\"shots\">")
+        for (name in input.shotNames) {
+            append("<figure><img src=\"").append(esc(name))
+            append("\" alt=\"Screenshot ").append(esc(name))
+            append("\" loading=\"lazy\"><figcaption>").append(esc(name)).append("</figcaption></figure>")
+        }
+        append("</div></section>")
+    }
+
+    private fun transportSection(t: ReportTransport): String = buildString {
+        val lines = listOfNotNull(
+            t.httpError?.let { "HTTP error: $it" },
+            t.redirectedTo?.let { "Redirected to: $it" },
+            t.sslError?.let { "SSL error: $it" },
+        ) + t.consoleErrors.take(CONSOLE_LINES).map { "Console: $it" }
+        append("<section class=\"card\"><h2>Transport &amp; console</h2>")
+        if (lines.isEmpty()) {
+            append("<p class=\"muted\">Loads were clean — no HTTP, redirect, SSL, or console errors.</p>")
+        } else {
+            append("<ul class=\"findings\">")
+            for (line in lines) append("<li>").append(esc(line)).append("</li>")
+            append("</ul>")
+        }
+        append("</section>")
+    }
+
+    private fun summaryCard(summary: String): String = buildString {
+        append("<section class=\"card\"><h2>Copy summary for AI</h2>")
+        append("<p class=\"muted\">Paste this into your AI chat — it carries the score, ")
+        append("every finding, and the Fix-Diff.</p>")
+        append("<pre id=\"pp-ai\">").append(esc(summary)).append("</pre>")
+        append("<button id=\"pp-copy\" type=\"button\">Copy summary for AI</button> ")
+        append("<span id=\"pp-copy-status\" class=\"muted\"></span>")
+        append("<script>(function(){var b=document.getElementById('pp-copy');")
+        append("var s=document.getElementById('pp-copy-status');")
+        append("function ok(){s.textContent='Copied ✓';setTimeout(function(){s.textContent=''},1600);}")
+        append("function fallback(t){var ta=document.createElement('textarea');ta.value=t;")
+        append("document.body.appendChild(ta);ta.select();try{document.execCommand('copy');ok();}")
+        append("finally{ta.remove();}}")
+        append("b.addEventListener('click',function(){var t=document.getElementById('pp-ai').textContent;")
+        append("if(navigator.clipboard&&navigator.clipboard.writeText){")
+        append("navigator.clipboard.writeText(t).then(ok,function(){fallback(t);});}")
+        append("else{fallback(t);}});})();</script>")
+        append("</section>")
+    }
+
+    private fun footer(): String =
+        "<footer>Generated by PagePulse · <code>findings.json</code> and " +
+            "<code>score-card.png</code> sit next to this report</footer>"
+
+    // --- helpers ----------------------------------------------------------
+
+    private val CSS = """
+        :root{--bg:#0B1220;--card:#111A2A;--ink:#E2E8F0;--muted:#94A3B8;
+        --brand:#00A99D;--error:#E5484D;--warn:#F5A524;--info:#3B82F6;--ok:#22C55E;}
+        *{box-sizing:border-box}
+        body{margin:0;padding:24px 16px 48px;background:var(--bg);color:var(--ink);
+        font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.5}
+        header,section,footer{max-width:840px;margin:0 auto 16px}
+        .brand{color:var(--brand);font-weight:700;letter-spacing:.04em}
+        h1{font-size:26px;margin:4px 0 8px}
+        h2{font-size:18px;margin:0 0 12px}
+        h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin:16px 0 8px}
+        .url{font-weight:600;word-break:break-all}
+        .muted{color:var(--muted);font-size:13px}
+        .card{background:var(--card);border:1px solid #1E2A3F;border-radius:14px;padding:18px}
+        .total{font-size:64px;font-weight:800;line-height:1}
+        .total span{font-size:22px;color:var(--muted);font-weight:600}
+        .total.good{color:var(--ok)}.total.mid{color:var(--brand)}.total.low{color:var(--error)}
+        .gate{margin-top:8px;color:var(--warn);font-size:13px}
+        .dims{margin-top:16px;display:grid;gap:10px}
+        .dim{display:grid;grid-template-columns:120px 1fr 44px;gap:10px;align-items:center;font-size:14px}
+        .bar{background:#0B1220;border-radius:999px;height:10px;overflow:hidden}
+        .bar i{display:block;height:100%;background:var(--brand);border-radius:999px}
+        .dim b{text-align:right}
+        .diff-score{font-size:30px;font-weight:800}
+        .diff-counts{margin-top:6px;font-size:14px}
+        .up{color:var(--ok)}.down{color:var(--error)}
+        .diff-list{list-style:none;padding:0;margin:10px 0 0;font-size:13px}
+        .diff-list li{padding:4px 0;border-bottom:1px solid #1E2A3F}
+        .diff-list .added{color:var(--error)}.diff-list .fixed{color:var(--ok)}
+        .findings{list-style:none;padding:0;margin:0;font-size:14px}
+        .findings li{padding:8px 0;border-bottom:1px solid #1E2A3F}
+        .findings code{color:var(--brand);font-size:12px;margin-right:8px}
+        .pill{display:inline-block;background:#0B1220;border:1px solid #1E2A3F;
+        border-radius:999px;padding:1px 8px;font-size:11px;color:var(--muted);margin-right:6px}
+        .sev-error{color:var(--error)}.sev-warn{color:var(--warn)}.sev-info{color:var(--info)}
+        .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+        .shots figure{margin:0}
+        .shots img{width:100%;border-radius:10px;border:1px solid #1E2A3F;display:block}
+        .shots figcaption{font-size:11px;color:var(--muted);margin-top:4px;text-align:center}
+        pre{background:#0B1220;border:1px solid #1E2A3F;border-radius:10px;padding:12px;
+        overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
+        button{background:var(--brand);color:#04211F;border:0;border-radius:12px;
+        padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer}
+        button:active{opacity:.85}
+        footer{color:var(--muted);font-size:12px;text-align:center}
+        code{font-family:ui-monospace,Menlo,Consolas,monospace}
+    """.trimIndent()
+
+    private fun dimsInline(score: ScoreResult): String =
+        score.dims.entries.joinToString(", ") { "${it.key} ${format1(it.value)}" }
+
+    private fun format1(v: Double): String = String.format(Locale.US, "%.1f", v)
+
+    private fun formatDate(epochMs: Long): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(epochMs))
+
+    private fun hostOf(url: String): String =
+        url.substringAfter("://").substringBefore("/").ifBlank { url }
+
+    /** HTML-escape dynamic text (report is local but content is hostile). */
+    fun esc(s: String): String = buildString(s.length) {
+        for (c in s) when (c) {
+            '&' -> append("&amp;")
+            '<' -> append("&lt;")
+            '>' -> append("&gt;")
+            '"' -> append("&quot;")
+            '\'' -> append("&#39;")
+            else -> append(c)
+        }
+    }
+}

@@ -53,4 +53,5 @@ data class AuditRunState(
     val error: String? = null,
     val findings: List<Finding> = emptyList(),
     val score: Int? = null,
+    val reportReady: Boolean = false,
 )

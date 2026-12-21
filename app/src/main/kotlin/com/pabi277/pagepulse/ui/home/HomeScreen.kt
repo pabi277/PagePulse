@@ -46,6 +46,7 @@ fun HomeScreen(
     onClipboardUse: () -> Unit,
     onClipboardDismiss: () -> Unit,
     onOpenRecord: (AuditRecord) -> Unit,
+    onShareRecord: (AuditRecord) -> Unit = {},
     onDeleteRecord: (AuditRecord) -> Unit,
     onRetryHistory: () -> Unit,
     modifier: Modifier = Modifier,
@@ -77,6 +78,7 @@ fun HomeScreen(
                         HistoryList(
                             records = state.history,
                             onOpenRecord = onOpenRecord,
+                            onShareRecord = onShareRecord,
                             onDeleteRecord = onDeleteRecord,
                         )
                     }

@@ -9,6 +9,7 @@ import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.RunMode
 import com.pabi277.pagepulse.data.AuditIndex
 import com.pabi277.pagepulse.data.AuditRecord
+import com.pabi277.pagepulse.ui.share.ShareUtils
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,7 +43,6 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     sealed interface Event {
-        data object Finished : Event
         data object Cancelled : Event
     }
 
@@ -53,9 +53,10 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
                 if (announced) return@collect
                 when (s.phase) {
                     Phase.DONE -> {
+                        // Stay on the DONE screen (score + report actions);
+                        // the user backs out when ready.
                         announced = true
                         persist(s)
-                        _events.tryEmit(Event.Finished)
                     }
                     Phase.CANCELLED -> {
                         announced = true
@@ -72,6 +73,18 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
     fun cancel() = engine.cancel()
 
     fun finishManual() = engine.finishManual()
+
+    /** Open the generated report.html in a browser. */
+    fun openReport(): Boolean {
+        val id = _state.value.auditId ?: return false
+        return ShareUtils.openAuditReport(getApplication(), id)
+    }
+
+    /** Share the report ZIP via the system share sheet. */
+    fun shareReport(): Boolean {
+        val id = _state.value.auditId ?: return false
+        return ShareUtils.shareAuditZip(getApplication(), id)
+    }
 
     override fun onCleared() {
         engine.detach()

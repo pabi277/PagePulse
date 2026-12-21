@@ -7,7 +7,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -220,6 +222,43 @@ class HomeScreensRoboTest {
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase4-score.png")
+    }
+
+
+    @Test
+    fun auditReportFrame() {
+        // Phase 5 Visual-Pass frame: DONE screen with report actions.
+        compose.setContent {
+            PagePulseTheme {
+                AuditRunScreen(
+                    state = AuditRunState(
+                        url = "https://news.ycombinator.com",
+                        mode = RunMode.SCRIPTED,
+                        phase = Phase.DONE,
+                        widthDp = 1280,
+                        score = 74,
+                        reportReady = true,
+                        findings = listOf(
+                            Finding(
+                                "motion-transition-all", "motion", Severity.ERROR,
+                                "3 rule(s) use banned transition: all (animates layout properties)",
+                            ),
+                        ),
+                        transcript = listOf(
+                            TranscriptEntry(0, "load", note = "https://news.ycombinator.com"),
+                            TranscriptEntry(2400, "capture", target = "1280dp",
+                                note = "screenshot saved"),
+                        ),
+                    ),
+                    onBack = {}, onCancel = {}, onFinishManual = {}, onWebViewReady = {},
+                    onOpenReport = {}, onShareReport = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Open report").assertExists()
+        compose.onNodeWithText("Share report").assertExists()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase5-report.png")
     }
 
     @Test
