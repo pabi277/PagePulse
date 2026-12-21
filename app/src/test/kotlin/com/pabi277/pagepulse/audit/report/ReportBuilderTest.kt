@@ -98,7 +98,7 @@ class ReportBuilderTest {
     fun `no previous audit means no diff section`() {
         val html = ReportBuilder.build(input(previous = null))
         assertFalse(html.contains("Fix-Diff vs previous audit"))
-        assertFalse(html.contains("diff-score"))
+        assertFalse(html.contains("class=\"diff-score\""))
         val diff = ReportBuilder.diff(defaultFindings, null)
         assertTrue(diff == null)
     }

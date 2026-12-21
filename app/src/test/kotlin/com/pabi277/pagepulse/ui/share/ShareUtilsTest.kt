@@ -36,19 +36,20 @@ class ShareUtilsTest {
         val shots = File(audit, "shots").apply { mkdirs() }
         File(shots, "report.html").writeText("<html></html>")
 
-        assertTrue(ShareUtils.shareAuditZip(context, "with-artifacts"))
+        assertTrue("shareAuditZip returned false", ShareUtils.shareAuditZip(context, "with-artifacts"))
         val chooser = shadowOf(context).nextStartedActivity
-        assertTrue(chooser.action == Intent.ACTION_CHOOSER)
+        assertTrue("chooser action=${chooser.action}", chooser.action == Intent.ACTION_CHOOSER)
         val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
         assertTrue(
+            "send=$send action=${send?.action} type=${send?.type}",
             send != null &&
                 send.action == Intent.ACTION_SEND &&
                 send.type == "application/zip",
         )
 
-        assertTrue(ShareUtils.openAuditReport(context, "with-artifacts"))
+        assertTrue("openAuditReport returned false", ShareUtils.openAuditReport(context, "with-artifacts"))
         val view = shadowOf(context).nextStartedActivity
-        assertTrue(view.action == Intent.ACTION_VIEW)
-        assertTrue(view.type == "text/html")
+        assertTrue("view action=${view.action}", view.action == Intent.ACTION_VIEW)
+        assertTrue("view type=${view.type}", view.type == "text/html")
     }
 }
