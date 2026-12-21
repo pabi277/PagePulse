@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -110,8 +109,6 @@ fun AuditRunScreen(
             sheetState.expand()
         }
     }
-
-    // Proper Back hierarchy: collapse sheet -> WebView back -> exit screen.
     BackHandler {
         when {
             sheetState.currentValue == SheetValue.Expanded -> scope.launch { sheetState.partialExpand() }
@@ -120,15 +117,11 @@ fun AuditRunScreen(
             else -> onBack()
         }
     }
-
+    val peekDp = if (state.phase == Phase.DONE && state.reportReady) PEEK_HEIGHT_DONE_DP else PEEK_HEIGHT_DEFAULT_DP
     BottomSheetScaffold(
         modifier = modifier.fillMaxSize(),
         scaffoldState = scaffoldState,
-        sheetPeekHeight = if (state.phase == Phase.DONE && state.reportReady) {
-            PEEK_HEIGHT_DONE_DP.dp
-        } else {
-            PEEK_HEIGHT_DEFAULT_DP.dp
-        },
+        sheetPeekHeight = peekDp.dp,
         sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         topBar = {
             InspectorTopBar(
@@ -140,8 +133,10 @@ fun AuditRunScreen(
             )
         },
         sheetContent = {
-            PeekSummaryBar(
+            SheetContainer(
                 state = state,
+                activeTab = activeTab,
+                onTabSelected = { activeTab = it },
                 onOpenTerminal = {
                     activeTab = SheetTab.TERMINAL
                     scope.launch { sheetState.expand() }
@@ -149,11 +144,6 @@ fun AuditRunScreen(
                 onOpenReport = onOpenReport,
                 onShareReport = onShareReport,
                 onFinishManual = onFinishManual,
-            )
-            InspectorSheetBody(
-                state = state,
-                activeTab = activeTab,
-                onTabSelected = { activeTab = it },
                 onRunCommand = onRunCommand,
                 onRunBatch = onRunBatch,
                 onClearTerminal = onClearTerminal,
@@ -161,32 +151,87 @@ fun AuditRunScreen(
                 onCopyText = onCopyText,
                 onFlagIssue = onFlagIssue,
                 onToggleHighlights = onToggleHighlights,
-                onFinishManual = onFinishManual,
             )
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+        StageOverlayContainer(
+            state = state,
+            showWidthPicker = showWidthPicker,
+            onWebViewReady = onWebViewReady,
+            onSelectWidth = { dp ->
+                onSwitchWidth(dp)
+                showWidthPicker = false
+            },
+            onToggleDesktop = { onToggleDesktop(!state.desktopMode) },
+            onToggleFit = { onToggleFit(!state.fitToWidth) },
+            modifier = Modifier.padding(innerPadding),
+        )
+    }
+}
+
+@Composable
+private fun SheetContainer(
+    state: AuditRunState,
+    activeTab: SheetTab,
+    onTabSelected: (SheetTab) -> Unit,
+    onOpenTerminal: () -> Unit,
+    onOpenReport: () -> Unit,
+    onShareReport: () -> Unit,
+    onFinishManual: () -> Unit,
+    onRunCommand: (String) -> Unit,
+    onRunBatch: (String) -> Unit,
+    onClearTerminal: () -> Unit,
+    onClearConsole: () -> Unit,
+    onCopyText: (String) -> Unit,
+    onFlagIssue: (String) -> Unit,
+    onToggleHighlights: () -> Unit,
+) {
+    PeekSummaryBar(
+        state = state,
+        onOpenTerminal = onOpenTerminal,
+        onOpenReport = onOpenReport,
+        onShareReport = onShareReport,
+        onFinishManual = onFinishManual,
+    )
+    InspectorSheetBody(
+        state = state,
+        activeTab = activeTab,
+        onTabSelected = onTabSelected,
+        onRunCommand = onRunCommand,
+        onRunBatch = onRunBatch,
+        onClearTerminal = onClearTerminal,
+        onClearConsole = onClearConsole,
+        onCopyText = onCopyText,
+        onFlagIssue = onFlagIssue,
+        onToggleHighlights = onToggleHighlights,
+        onFinishManual = onFinishManual,
+    )
+}
+
+@Composable
+private fun StageOverlayContainer(
+    state: AuditRunState,
+    showWidthPicker: Boolean,
+    onWebViewReady: (WebView) -> Unit,
+    onSelectWidth: (Int) -> Unit,
+    onToggleDesktop: () -> Unit,
+    onToggleFit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
+        AnimatedVisibility(
+            visible = showWidthPicker,
+            enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+            exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+            modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            PersistentWebViewStage(state = state, onWebViewReady = onWebViewReady)
-            AnimatedVisibility(
-                visible = showWidthPicker,
-                enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-                exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
-                ViewportControlStrip(
-                    state = state,
-                    onSelectWidth = { dp ->
-                        onSwitchWidth(dp)
-                        showWidthPicker = false
-                    },
-                    onToggleDesktop = { onToggleDesktop(!state.desktopMode) },
-                    onToggleFit = { onToggleFit(!state.fitToWidth) },
-                )
-            }
+            ViewportControlStrip(
+                state = state,
+                onSelectWidth = onSelectWidth,
+                onToggleDesktop = onToggleDesktop,
+                onToggleFit = onToggleFit,
+            )
         }
     }
 }
@@ -225,24 +270,7 @@ private fun InspectorTopBar(
             }
         },
         actions = {
-            Surface(
-                color = if (state.desktopMode) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .clickable(onClick = onWidthClick),
-            ) {
-                Text(
-                    "${state.widthDp}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
+            WidthBadgeButton(widthDp = state.widthDp, desktop = state.desktopMode, onClick = onWidthClick)
             TextButton(onClick = onToggleLandscape) {
                 Text(if (state.landscape) "Port" else "Land", style = MaterialTheme.typography.labelSmall)
             }
@@ -251,6 +279,22 @@ private fun InspectorTopBar(
             }
         },
     )
+}
+
+@Composable
+private fun WidthBadgeButton(widthDp: Int, desktop: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (desktop) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.padding(end = 4.dp).clickable(onClick = onClick),
+    ) {
+        Text(
+            "$widthDp",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+        )
+    }
 }
 
 @Composable
@@ -295,11 +339,6 @@ private fun ViewportControlStrip(
     }
 }
 
-/**
- * ONE persistent WebView across ALL phases (LOADING / MANUAL / WALKING /
- * CAPTURING / DONE). Desktop widths scale visually down to fit the phone
- * while keeping true CSS layout width so media queries fire accurately.
- */
 @Composable
 private fun PersistentWebViewStage(
     state: AuditRunState,
@@ -312,26 +351,19 @@ private fun PersistentWebViewStage(
         val scale = if (isDesktopWider && state.fitToWidth) (availW.value / state.widthDp) else 1f
         val targetW = if (isDesktopWider) state.widthDp.dp else availW
         val targetH = if (isDesktopWider && state.fitToWidth) (availH.value / scale).dp else availH
-
-        val modifier = if (isDesktopWider && !state.fitToWidth) {
+        val webMod = if (isDesktopWider && !state.fitToWidth) {
             Modifier
                 .horizontalScroll(rememberScrollState())
                 .verticalScroll(rememberScrollState())
                 .requiredSize(targetW, targetH)
         } else {
-            Modifier
-                .requiredSize(targetW, targetH)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(0f, 0f)
-                }
+            Modifier.requiredSize(targetW, targetH).graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
         }
-
-        AndroidView(
-            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
-            modifier = modifier,
-        )
+        AndroidView(factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) }, modifier = webMod)
     }
 }
 
@@ -343,66 +375,62 @@ private fun PeekSummaryBar(
     onShareReport: () -> Unit,
     onFinishManual: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .padding(bottom = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    phaseLabel(state),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    peekMetaLine(state),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (state.phase == Phase.MANUAL) {
-                Button(onClick = onFinishManual) { Text("Finish") }
-            }
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.clickable(onClick = onOpenTerminal),
-            ) {
-                Text(
-                    ">_",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-        }
-        AnimatedVisibility(
-            visible = state.phase == Phase.DONE && state.reportReady,
-            enter = fadeIn(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-            exit = fadeOut(tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
-        ) {
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)) {
+        PeekHeaderRow(state = state, onOpenTerminal = onOpenTerminal, onFinishManual = onFinishManual)
+        if (state.phase == Phase.DONE && state.reportReady) {
+            Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpenReport, modifier = Modifier.weight(1f)) { Text("Open report") }
                 Button(onClick = onShareReport, modifier = Modifier.weight(1f)) { Text("Share report") }
             }
-        }
-        if (state.phase != Phase.DONE || !state.reportReady) {
+        } else {
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun PeekHeaderRow(
+    state: AuditRunState,
+    onOpenTerminal: () -> Unit,
+    onFinishManual: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                phaseLabel(state),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                peekMetaLine(state),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (state.phase == Phase.MANUAL) {
+            Button(onClick = onFinishManual) { Text("Finish") }
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.clickable(onClick = onOpenTerminal),
+        ) {
+            Text(
+                ">_",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }

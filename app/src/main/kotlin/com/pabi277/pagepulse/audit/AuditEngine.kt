@@ -72,6 +72,8 @@ class AuditEngine(
         private const val MIN_SCROLL_FRAC = 0.0
         private const val MAX_SCROLL_FRAC = 1.0
         private const val MS_PER_SECOND = 1000L
+        private const val SETTLE_DOUBLE = 2
+        private const val MIN_QUOTED_LEN = 2
         private const val PERCENT_MULT = 100
         private const val SHOT_SUFFIX_MOD = 10_000L
     }
@@ -419,7 +421,7 @@ class AuditEngine(
     private suspend fun tapMenuStep(wv: WebView) {
         val before = wv.url
         val result = unquote(eval(wv, PageWalker.JS_TAP_MENU))
-        delay(STEP_SETTLE_MS * 2)
+        delay(STEP_SETTLE_MS * SETTLE_DOUBLE)
         if (wv.url != null && wv.url != before) {
             wv.goBack()
             delay(STEP_SETTLE_MS)
@@ -430,6 +432,7 @@ class AuditEngine(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod") // Command dispatcher table over sealed DSL
     private suspend fun executeParsed(cmd: ParsedCommand) {
         val wv = webView
         when (cmd) {
@@ -467,6 +470,7 @@ class AuditEngine(
         }
     }
 
+    @Suppress("CyclomaticComplexMethod") // WebView action table over sealed DSL
     private suspend fun executeWebCommand(wv: WebView, cmd: ParsedCommand) {
         when (cmd) {
             is ParsedCommand.Open -> openFromTerminal(wv, cmd.url)
@@ -792,7 +796,7 @@ class AuditEngine(
     private fun unquote(raw: String?): String? {
         val s = raw ?: return null
         if (s == "null") return null
-        return if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+        return if (s.length >= MIN_QUOTED_LEN && s.startsWith("\"") && s.endsWith("\"")) {
             s.substring(1, s.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
         } else {
             s

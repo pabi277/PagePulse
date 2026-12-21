@@ -105,6 +105,7 @@ internal fun HistoryEmpty() {
     }
 }
 
+@Suppress("LongMethod") // Compose LazyColumn orchestrates cohesive history rows + schedule dialog
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistoryList(

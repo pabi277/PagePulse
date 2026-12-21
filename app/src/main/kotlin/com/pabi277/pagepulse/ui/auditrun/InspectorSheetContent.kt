@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions") // Cohesive inspector sheet tabs: Steps/Checks/Console/Terminal
+
 package com.pabi277.pagepulse.ui.auditrun
 
 import androidx.compose.foundation.background
@@ -380,64 +382,76 @@ private fun ConsoleTabContent(
     var filter by remember { mutableStateOf<ConsoleLevel?>(null) }
     val visible = if (filter == null) entries else entries.filter { it.level == filter }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })
-            ConsoleLevel.entries.forEach { lvl ->
-                FilterChip(
-                    selected = filter == lvl,
-                    onClick = { filter = lvl },
-                    label = { Text(lvl.name) },
-                )
-            }
-            TextButton(onClick = {
-                val dump = visible.joinToString("\n") { "[${it.level}] ${it.message}" }
-                onCopyText(dump)
-            }) { Text("Copy") }
-            TextButton(onClick = onClear) { Text("Clear") }
+        ConsoleFilterRow(
+            filter = filter,
+            onFilterChange = { filter = it },
+            onCopy = { onCopyText(visible.joinToString("\n") { "[${it.level}] ${it.message}" }) },
+            onClear = onClear,
+        )
+        ConsoleEntriesList(visible)
+    }
+}
+
+@Composable
+private fun ConsoleFilterRow(
+    filter: ConsoleLevel?,
+    onFilterChange: (ConsoleLevel?) -> Unit,
+    onCopy: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(selected = filter == null, onClick = { onFilterChange(null) }, label = { Text("All") })
+        ConsoleLevel.entries.forEach { lvl ->
+            FilterChip(
+                selected = filter == lvl,
+                onClick = { onFilterChange(lvl) },
+                label = { Text(lvl.name) },
+            )
         }
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = SHEET_CONTENT_MIN_DP.dp, max = 340.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (visible.isEmpty()) {
-                item {
-                    Text(
-                        "Console is clean.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(visible) { item ->
-                val color = when (item.level) {
-                    ConsoleLevel.ERROR -> SemanticColors.Error
-                    ConsoleLevel.WARN -> SemanticColors.Warn
-                    ConsoleLevel.INFO -> SemanticColors.Info
-                    ConsoleLevel.LOG -> MaterialTheme.colorScheme.onSurface
-                }
+        TextButton(onClick = onCopy) { Text("Copy") }
+        TextButton(onClick = onClear) { Text("Clear") }
+    }
+}
+
+@Composable
+private fun ConsoleEntriesList(visible: List<ConsoleEntry>) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SHEET_CONTENT_MIN_DP.dp, max = 340.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (visible.isEmpty()) {
+            item {
                 Text(
-                    buildString {
-                        append("[${item.level}] ")
-                        append(item.message)
-                        item.line?.let { append(" (line ").append(it).append(')') }
-                    },
+                    "Console is clean.",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
-                    color = color,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             }
+        }
+        items(visible) { item ->
+            val color = when (item.level) {
+                ConsoleLevel.ERROR -> SemanticColors.Error
+                ConsoleLevel.WARN -> SemanticColors.Warn
+                ConsoleLevel.INFO -> SemanticColors.Info
+                ConsoleLevel.LOG -> MaterialTheme.colorScheme.onSurface
+            }
+            val lineBit = item.line?.let { " (line $it)" }.orEmpty()
+            Text(
+                "[${item.level}] ${item.message}$lineBit",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = color,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
         }
     }
 }
@@ -452,81 +466,16 @@ private fun TerminalTabContent(
 ) {
     var input by remember { mutableStateOf("") }
     var showBatch by remember { mutableStateOf(false) }
-
+    val submit: () -> Unit = {
+        if (input.isNotBlank()) {
+            onRunCommand(input)
+            input = ""
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = SHEET_CONTENT_MIN_DP.dp, max = 260.dp)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (lines.isEmpty()) {
-                item {
-                    Text(
-                        "Type a command (e.g. `check 3d`, `resize 480`, `zoom 200`, `shot`) or tap a chip.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(lines, key = { it.id }) { line ->
-                Text(
-                    if (line.isCommand) "> ${line.text}" else line.text,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = when {
-                        !line.ok -> MaterialTheme.colorScheme.error
-                        line.isCommand -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CommandRunner.QUICK_CHIPS.forEach { chip ->
-                FilterChip(
-                    selected = false,
-                    onClick = { onRunCommand(chip) },
-                    label = {
-                        Text(
-                            chip,
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text("resize 480 · check 3d · shot") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (input.isNotBlank()) {
-                        onRunCommand(input)
-                        input = ""
-                    }
-                }),
-                modifier = Modifier.weight(1f),
-            )
-            Button(onClick = {
-                if (input.isNotBlank()) {
-                    onRunCommand(input)
-                    input = ""
-                }
-            }) { Text("Run") }
-        }
+        TerminalOutputBox(lines)
+        TerminalChipsRow(onRunCommand)
+        TerminalInputRow(input = input, onInputChange = { input = it }, onSubmit = submit)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { showBatch = true }) { Text("Paste batch") }
             TextButton(onClick = {
@@ -543,6 +492,79 @@ private fun TerminalTabContent(
             },
             onDismiss = { showBatch = false },
         )
+    }
+}
+
+@Composable
+private fun TerminalOutputBox(lines: List<CommandLine>) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SHEET_CONTENT_MIN_DP.dp, max = 260.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (lines.isEmpty()) {
+            item {
+                Text(
+                    "Type a command (e.g. `check 3d`, `resize 480`, `zoom 200`, `shot`) or tap a chip.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(lines, key = { it.id }) { line ->
+            Text(
+                if (line.isCommand) "> ${line.text}" else line.text,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = when {
+                    !line.ok -> MaterialTheme.colorScheme.error
+                    line.isCommand -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TerminalChipsRow(onRunCommand: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CommandRunner.QUICK_CHIPS.forEach { chip ->
+            FilterChip(
+                selected = false,
+                onClick = { onRunCommand(chip) },
+                label = {
+                    Text(chip, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TerminalInputRow(
+    input: String,
+    onInputChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = onInputChange,
+            placeholder = { Text("resize 480 · check 3d · shot") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSubmit() }),
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = onSubmit) { Text("Run") }
     }
 }
 

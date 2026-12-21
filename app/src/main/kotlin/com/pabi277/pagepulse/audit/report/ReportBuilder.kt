@@ -55,6 +55,7 @@ data class FindingDiff(
  * screenshots + copy-for-AI buttons — zero network). Pure Kotlin:
  * unit-testable off-device.
  */
+@Suppress("TooManyFunctions") // One function per self-contained report section
 object ReportBuilder {
 
     private const val GOOD_TOTAL = 80

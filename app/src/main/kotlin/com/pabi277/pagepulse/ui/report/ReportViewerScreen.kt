@@ -77,6 +77,7 @@ private const val SCORE_MAX = 100f
 private const val FULL_SWEEP = 360f
 private const val DIM_MAX = 10f
 private const val INITIAL_SLIDER = 0.5f
+private const val SHOT_ASPECT_RATIO = 0.75f
 
 /**
  * In-app Report & Fix-Diff viewer: Feel Score ring, 6-dim bars, swipeable
@@ -223,52 +224,11 @@ private fun ReportBody(
 
 @Composable
 private fun ScoreOverviewCard(url: String, score: ScoreResult) {
-    val ringColor = when {
-        score.total >= GOOD_SCORE -> SemanticColors.Ok
-        score.total >= MID_SCORE -> SemanticColors.Brand
-        else -> SemanticColors.Error
-    }
+    val ringColor = scoreRingColor(score.total)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(92.dp)) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        drawArc(trackColor, 0f, FULL_SWEEP, false, style = Stroke(width = 18f, cap = StrokeCap.Round))
-                        drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
-                            sweepAngle = (score.total / SCORE_MAX) * FULL_SWEEP,
-                            useCenter = false,
-                            style = Stroke(width = 18f, cap = StrokeCap.Round),
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "${score.total}",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text("Feel", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        url,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (score.motionGated) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Motion gate active",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SemanticColors.Warn,
-                        )
-                    }
-                }
-            }
+            ScoreRingHeader(url = url, score = score, ringColor = ringColor, trackColor = trackColor)
             score.dims.forEach { (dim, value) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -283,6 +243,46 @@ private fun ScoreOverviewCard(url: String, score: ScoreResult) {
                     )
                     Text(String.format(Locale.US, "%.1f", value), style = MaterialTheme.typography.labelSmall)
                 }
+            }
+        }
+    }
+}
+
+private fun scoreRingColor(total: Int) = when {
+    total >= GOOD_SCORE -> SemanticColors.Ok
+    total >= MID_SCORE -> SemanticColors.Brand
+    else -> SemanticColors.Error
+}
+
+@Composable
+private fun ScoreRingHeader(
+    url: String,
+    score: ScoreResult,
+    ringColor: androidx.compose.ui.graphics.Color,
+    trackColor: androidx.compose.ui.graphics.Color,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(92.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawArc(trackColor, 0f, FULL_SWEEP, false, style = Stroke(width = 18f, cap = StrokeCap.Round))
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = (score.total / SCORE_MAX) * FULL_SWEEP,
+                    useCenter = false,
+                    style = Stroke(width = 18f, cap = StrokeCap.Round),
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${score.total}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Feel", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(url, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (score.motionGated) {
+                Spacer(Modifier.height(4.dp))
+                Text("Motion gate active", style = MaterialTheme.typography.labelSmall, color = SemanticColors.Warn)
             }
         }
     }
@@ -316,7 +316,7 @@ private fun FixDiffCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(9f / 12f)
+                        .aspectRatio(SHOT_ASPECT_RATIO)
                         .clip(RoundedCornerShape(10.dp)),
                 ) {
                     Image(

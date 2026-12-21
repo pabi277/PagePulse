@@ -42,6 +42,7 @@ import com.pabi277.pagepulse.reaudit.ScheduleStore
 import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
 import com.pabi277.pagepulse.ui.auditrun.AuditRunViewModel
 import com.pabi277.pagepulse.ui.home.HomeScreen
+import com.pabi277.pagepulse.ui.home.HomeUiState
 import com.pabi277.pagepulse.ui.home.HomeViewModel
 import com.pabi277.pagepulse.ui.home.SharedSeed
 import com.pabi277.pagepulse.ui.report.ReportViewerScreen
@@ -79,7 +80,6 @@ fun AppRoot(
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var consumedSeedId by remember { mutableStateOf(-1L) }
     var auditRunSeq by remember { mutableIntStateOf(0) }
-    var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
     fun startRun(url: String, mode: RunMode) {
         auditRunSeq += 1
@@ -94,7 +94,6 @@ fun AppRoot(
             screen = Screen.Home
         }
     }
-
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -103,11 +102,26 @@ fun AppRoot(
             }
         }
     }
-
+    DoubleBackExitGuard(enabled = screen is Screen.Home && settings.doubleBackToExit, context = context)
     val state by viewModel.state.collectAsState()
+    ScreenRouter(
+        screen = screen,
+        state = state,
+        auditsRoot = auditsRoot,
+        settings = settings,
+        auditRunSeq = auditRunSeq,
+        viewModel = viewModel,
+        onNavigate = { screen = it },
+        onStartRun = ::startRun,
+        onSettingsChange = onSettingsChange,
+        modifier = modifier,
+    )
+}
 
-    // Double-back-to-exit on Home so one accidental back press doesn't kill the app.
-    BackHandler(enabled = screen is Screen.Home && settings.doubleBackToExit) {
+@Composable
+private fun DoubleBackExitGuard(enabled: Boolean, context: Context) {
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    BackHandler(enabled = enabled) {
         val now = System.currentTimeMillis()
         if (now - lastBackPressMs < DOUBLE_BACK_WINDOW_MS) {
             (context as? Activity)?.finish()
@@ -116,7 +130,22 @@ fun AppRoot(
             Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
         }
     }
+}
 
+@Composable
+private fun ScreenRouter(
+    screen: Screen,
+    state: HomeUiState,
+    auditsRoot: File,
+    settings: AppSettings,
+    auditRunSeq: Int,
+    viewModel: HomeViewModel,
+    onNavigate: (Screen) -> Unit,
+    onStartRun: (String, RunMode) -> Unit,
+    onSettingsChange: (AppSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
     AnimatedContent(
         targetState = screen,
         transitionSpec = ScreenTransition,
@@ -124,48 +153,27 @@ fun AppRoot(
         modifier = Modifier.fillMaxSize(),
     ) { current ->
         when (current) {
-            is Screen.Home -> {
-                HomeScreen(
-                    state = state,
-                    onUrlChange = viewModel::onUrlChange,
-                    onAudit = viewModel::onAuditClick,
-                    onWatchManual = viewModel::onManualClick,
-                    onClipboardUse = viewModel::onClipboardUse,
-                    onClipboardDismiss = viewModel::onClipboardDismiss,
-                    onOpenRecord = { record ->
-                        val hasMeta = File(auditsRoot, "${record.id}/shots/meta.json").exists()
-                        val hasZip = File(auditsRoot, "${record.id}/report.zip").exists()
-                        if (hasMeta || hasZip) {
-                            screen = Screen.Report(record.id)
-                        } else {
-                            startRun(record.url, RunMode.SCRIPTED)
-                        }
-                    },
-                    onReauditRecord = { record -> startRun(record.url, RunMode.SCRIPTED) },
-                    onShareRecord = { record -> ShareUtils.shareAuditZip(context, record.id) },
-                    onDeleteRecord = viewModel::onDeleteRecord,
-                    onRetryHistory = viewModel::refreshHistory,
-                    onOpenSettings = { screen = Screen.Settings },
-                    reauditDelayHours = settings.reauditHours,
-                    modifier = modifier,
-                )
-                LaunchedEffect(Unit) {
-                    viewModel.refreshClipboard()
-                    viewModel.refreshHistory()
-                }
-            }
+            is Screen.Home -> HomeDestination(
+                state = state,
+                auditsRoot = auditsRoot,
+                settings = settings,
+                viewModel = viewModel,
+                onNavigate = onNavigate,
+                onStartRun = onStartRun,
+                modifier = modifier,
+            )
             is Screen.AuditRun -> AuditRunHost(
                 run = current,
                 runSeq = auditRunSeq,
-                onExit = { screen = Screen.Home },
-                onOpenInAppReport = { id -> screen = Screen.Report(id) },
+                onExit = { onNavigate(Screen.Home) },
+                onOpenInAppReport = { id -> onNavigate(Screen.Report(id)) },
                 modifier = modifier,
             )
             is Screen.Report -> ReportViewerScreen(
                 storageRoot = auditsRoot,
                 auditId = current.auditId,
-                onBack = { screen = Screen.Home },
-                onReaudit = { url -> startRun(url, RunMode.SCRIPTED) },
+                onBack = { onNavigate(Screen.Home) },
+                onReaudit = { url -> onStartRun(url, RunMode.SCRIPTED) },
                 onOpenHtml = { ShareUtils.openAuditReport(context, current.auditId) },
                 onShareZip = { ShareUtils.shareAuditZip(context, current.auditId) },
                 onCopyText = { text -> copyText(context, text) },
@@ -181,10 +189,51 @@ fun AppRoot(
                     viewModel.refreshHistory()
                     Toast.makeText(context, "History cleared", Toast.LENGTH_SHORT).show()
                 },
-                onBack = { screen = Screen.Home },
+                onBack = { onNavigate(Screen.Home) },
                 modifier = modifier,
             )
         }
+    }
+}
+
+@Composable
+private fun HomeDestination(
+    state: HomeUiState,
+    auditsRoot: File,
+    settings: AppSettings,
+    viewModel: HomeViewModel,
+    onNavigate: (Screen) -> Unit,
+    onStartRun: (String, RunMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    HomeScreen(
+        state = state,
+        onUrlChange = viewModel::onUrlChange,
+        onAudit = viewModel::onAuditClick,
+        onWatchManual = viewModel::onManualClick,
+        onClipboardUse = viewModel::onClipboardUse,
+        onClipboardDismiss = viewModel::onClipboardDismiss,
+        onOpenRecord = { record ->
+            val hasMeta = File(auditsRoot, "${record.id}/shots/meta.json").exists()
+            val hasZip = File(auditsRoot, "${record.id}/report.zip").exists()
+            if (hasMeta || hasZip) {
+                onNavigate(Screen.Report(record.id))
+            } else {
+                onStartRun(record.url, RunMode.SCRIPTED)
+            }
+        },
+        onReauditRecord = { record -> onStartRun(record.url, RunMode.SCRIPTED) },
+        onShareRecord = { record -> ShareUtils.shareAuditZip(context, record.id) },
+        onDeleteRecord = viewModel::onDeleteRecord,
+        onRetryHistory = viewModel::refreshHistory,
+        onOpenSettings = { onNavigate(Screen.Settings) },
+        reauditDelayHours = settings.reauditHours,
+        modifier = modifier,
+    )
+    LaunchedEffect(Unit) {
+        viewModel.refreshClipboard()
+        viewModel.refreshHistory()
     }
 }
 
@@ -201,6 +250,21 @@ private fun copyText(context: Context, text: String) {
 }
 
 @Composable
+private fun OrientationEffect(context: Context, landscape: Boolean) {
+    DisposableEffect(landscape) {
+        val activity = context as? Activity
+        activity?.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+}
+
+@Composable
 private fun AuditRunHost(
     run: Screen.AuditRun,
     runSeq: Int,
@@ -212,50 +276,25 @@ private fun AuditRunHost(
     val runVm: AuditRunViewModel = viewModel(key = "audit-run-$runSeq")
     LaunchedEffect(runVm) {
         runVm.events.collect { event ->
-            when (event) {
-                AuditRunViewModel.Event.Cancelled -> onExit()
-            }
+            if (event is AuditRunViewModel.Event.Cancelled) onExit()
         }
     }
     val runState by runVm.state.collectAsState()
     val consoleSignal by runVm.consoleOpenSeq.collectAsState()
-
-    // Landscape desktop preview toggle (restores OS default on exit).
-    DisposableEffect(runState.landscape) {
-        val activity = context as? Activity
-        if (runState.landscape) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
-
+    OrientationEffect(context = context, landscape = runState.landscape)
     AuditRunScreen(
         state = runState,
         onBack = {
-            if (runState.phase == Phase.DONE ||
-                runState.phase == Phase.ERROR ||
-                runState.phase == Phase.CANCELLED
-            ) {
-                onExit()
-            } else {
-                runVm.cancel()
-                onExit()
-            }
+            if (runState.phase !in setOf(Phase.DONE, Phase.ERROR, Phase.CANCELLED)) runVm.cancel()
+            onExit()
         },
         onCancel = runVm::cancel,
         onFinishManual = runVm::finishManual,
         onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
         onOpenReport = {
             val id = runState.auditId
-            if (id != null && File(File(context.filesDir, "audits"), "$id/shots/meta.json").exists()) {
-                onOpenInAppReport(id)
-            } else {
-                runVm.openReport()
-            }
+            val hasMeta = id != null && File(File(context.filesDir, "audits"), "$id/shots/meta.json").exists()
+            if (hasMeta) onOpenInAppReport(id!!) else runVm.openReport()
         },
         onShareReport = { runVm.shareReport() },
         onSwitchWidth = runVm.engine::switchWidth,
@@ -273,9 +312,7 @@ private fun AuditRunHost(
         openConsoleSignal = consoleSignal,
         modifier = modifier,
     )
-    LaunchedEffect(runVm, run) {
-        runVm.start(run.url, run.mode)
-    }
+    LaunchedEffect(runVm, run) { runVm.start(run.url, run.mode) }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
