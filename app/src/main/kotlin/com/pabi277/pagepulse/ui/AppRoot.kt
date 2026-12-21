@@ -326,8 +326,11 @@ private fun AuditRunHost(
         onWebViewReady = { wv: WebView -> runVm.engine.attach(wv) },
         onOpenReport = {
             val id = runState.auditId
-            val hasMeta = id != null && File(File(context.filesDir, "audits"), "$id/shots/meta.json").exists()
-            if (hasMeta) onOpenInAppReport(id!!) else runVm.openReport()
+            if (id != null && File(File(context.filesDir, "audits"), "$id/shots/meta.json").exists()) {
+                onOpenInAppReport(id)
+            } else {
+                runVm.openReport()
+            }
         },
         onShareReport = { runVm.shareReport() },
         onSwitchWidth = runVm.engine::switchWidth,

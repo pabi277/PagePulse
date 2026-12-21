@@ -70,7 +70,14 @@ class SiteCrawlerTest {
     fun `caps site score when any critical page is weak and flags cross page defects`() {
         val pages = listOf(
             PageAuditSummary("https://example.com/", "/", title = "Home", h1Count = 1, score = 95),
-            PageAuditSummary("https://example.com/pricing", "/pricing", title = "Home", h1Count = 0, score = 35, statusCode = 500),
+            PageAuditSummary(
+                url = "https://example.com/pricing",
+                path = "/pricing",
+                title = "Home",
+                h1Count = 0,
+                score = 35,
+                statusCode = 500,
+            ),
         )
         val score = SiteCrawler.siteScore(pages, null)!!
         assertEquals(65, score)
