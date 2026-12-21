@@ -8,8 +8,9 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 > forced merges. Status: 📋 planned · 🚧 in progress · ✅ done ·
 > ✅* **agent work done, pending review-chat** (the review fixes or adds
 > whatever is left) · ❌ cancelled (keep the row).
-> Every phase row is currently ✅* or 🚧 pending that review; 0-D also
-> awaits owner ratification of `design/reference/`. "Done means" always includes a green CI run whose
+> Every phase row (0–7) is currently ✅* or 🚧 (phase 8) pending that
+> review; **0-D is ✅ (owner approved & tokens frozen 2026-12-21)**.
+> "Done means" always includes a green CI run whose
 > **`app-progress-apk` artifact installs and shows the phase's increment**.
 > North star: **Feel Score + Fix-Diff**. Mechanism: agent-as-tester
 > walkthrough. AI stays in the owner's chat (posture A).
@@ -17,7 +18,7 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 | # | Phase (2–4 parts) | Done means | Status |
 |---|---|---|---|
 | 0 | **Bootstrap + hello** — frozen AppFlow snapshot (`knowledge/`+`templates/`) · docs set + LICENSE (MIT) + README · renamed starter (`com.pabi277.pagepulse`) · CI: unit + lint + detekt + security scan + `app-progress-apk` | CI green; APK opens on the hello screen | ✅* |
-| 0-D | **UI reference (agent-generated)** — agent designs options in chat (owner supplies no external references — decision 2026-12-20) · owner approves/corrects in chat · tokens + mapping frozen in `docs/UI-REFERENCE.md`, site at `design/reference/` | Approval recorded with date; tokens frozen; **no UI phase starts against an unapproved reference** | 📋 |
+| 0-D | **UI reference (agent-generated)** — agent designs options in chat (owner supplies no external references — decision 2026-12-20) · owner approves/corrects in chat · tokens + mapping frozen in `docs/UI-REFERENCE.md`, site at `design/reference/` | Approval recorded with date (2026-12-21); tokens frozen (reconciled to v0.1.0); reference site previewable (15 states) | ✅ |
 | 1 | **Dedicated website (two faces)** — build per `docs/WEBSITE.md`: human landing + `answers.html` + `llms.txt` in `website/` | Site complete per spec; CI green with APK artifact (deploy is owner's call) | ✅* |
 | 2 | **Home + entry** — URL field + Audit button + local history list · clipboard detection · Share → PagePulse target · four states (content/loading/empty/error) + dark + large-font · tap-to-reopen | APK audits from share sheet and clipboard in one tap; screenshot tests pass | ✅* |
 | 3 | **Exploration engine** — scripted walker + manual watch mode · records safe clicks, animations (+frame drops), text/image overflow, scroll problems · HTTP status/redirects/SSL for main doc · 200% large-text pass | APK walks a live page and records every safe interaction with evidence | ✅* |
@@ -35,4 +36,7 @@ Bootstrapped from AppFlow @ `87d1ba2259e7f554efb2045817e03a3f06f3522f` on 2026-1
 
 Sitemap multi-page audit · compare-two-URLs · PDF export · home-screen
 widget · BYO-key AI insights (needs new DECIDE-ONCE) · on-device model ·
-Play official title → AppFlow `APP_LIST.md` when confirmed.
+Play official title → AppFlow `APP_LIST.md` when confirmed · in-app
+Report / Fix-Diff (side-by-side shots) / About screens (deferred at 0-D) ·
+200% font history-row reflow + semantic `ScoreChip` colors (`<60` error /
+`≥80` ok) · replace `#0B6BCB` launcher icon placeholder with `#00A99D` mark.

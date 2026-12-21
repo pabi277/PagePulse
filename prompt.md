@@ -63,18 +63,28 @@ weak chat and treat its output as final.
 ## State (update at every phase end)
 
 - **Merged to main** on owner command (2026-12-21, PR merge — phase
-  history preserved as per-phase commits). All phase rows marked
+  history preserved as per-phase commits). Phases 0–7 are marked
   **✅\* = agent-done, pending review-chat** (fixes/additions the review
-  requests); 0-D awaits design ratification; phase 8 has listed owner
-  items. Next chat = full-repo review.
+  requests); **0-D is ✅ (owner approved & tokens frozen 2026-12-21)**;
+  phase 8 has listed owner items. Next chat = full-repo review.
+- **Phase 0-D ✅** (**Owner approval: 2026-12-21**): `docs/UI-REFERENCE.md`
+  reconciled to shipped v0.1.0 with **tokens frozen** (any later design
+  change = GATE), "Behaviors studied" filled, `design/reference/` updated
+  to **15 previewable states** (fixed dark-mode icons + typo, added
+  clipboard banner / Manual watch / `ScheduleDialog`, marked external HTML
+  & backlog screens), `docs/ROADMAP.md` row 0-D **✅**, record in
+  `docs/phases/00d-ui-reference.md`. Owner choices logged in
+  `docs/DECISIONS.md`: external HTML report frozen for v1; Material Icons
+  Core frozen; `#0B6BCB` launcher placeholder unchanged for now; 200% font
+  row reflow + semantic `ScoreChip` colors queued to backlog.
 - Phase 8 🚧 **release prep — agent work complete** (2026-12-21):
   security review (no Critical/High; allowBackup off), APK inspection
   gate (13,127,271 B / v0.1.0 / 16 MiB budget), privacy + Data Safety +
   Play checklist docs, signed-release path ready (secrets = owner),
   `docs/HOWTO.md` one-pager + device-pass checklist. Owner items: device
-  pass, keystore secrets, policy URL, submit. Phases 0–7 ✅; 0-D still
-  pending owner ratification. **Next: the review chat** (full-repo
-  review; prompt printed in the handoff message).
+  pass, keystore secrets, policy URL, submit. Phases 0–7 ✅\* and 0-D ✅.
+  **Next: the review chat** (full-repo review against the frozen UI
+  reference).
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
