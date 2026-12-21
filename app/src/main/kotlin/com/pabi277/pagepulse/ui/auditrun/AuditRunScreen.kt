@@ -102,7 +102,11 @@ private fun ScriptedBody(
             .verticalScroll(rememberScrollState()),
     ) {
         PhaseHeader(state)
-        if (state.phase == Phase.DONE && state.reportReady) {
+        AnimatedVisibility(
+            visible = state.phase == Phase.DONE && state.reportReady,
+            enter = fadeIn(animationSpec = tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+            exit = fadeOut(animationSpec = tween(Motion.SOFT_FADE_MS, easing = Motion.CalmEase)),
+        ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -110,8 +114,8 @@ private fun ScriptedBody(
                 OutlinedButton(onClick = onOpenReport) { Text("Open report") }
                 Button(onClick = onShareReport) { Text("Share report") }
             }
-            Spacer(Modifier.height(4.dp))
         }
+        Spacer(Modifier.height(4.dp))
         TranscriptList(state.transcript)
         HorizontalDivider()
         AndroidView(

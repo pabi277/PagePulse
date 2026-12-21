@@ -370,7 +370,9 @@ object ReportBuilder {
         overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
         button{background:var(--brand);color:#04211F;border:0;border-radius:12px;
         padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer}
-        button:active{opacity:.85}
+        button{transition:transform 150ms ease, filter 150ms ease}
+        button:hover{filter:brightness(1.08)}
+        button:active{transform:scale(0.98)}
         footer{color:var(--muted);font-size:12px;text-align:center}
         code{font-family:ui-monospace,Menlo,Consolas,monospace}
     """.trimIndent()

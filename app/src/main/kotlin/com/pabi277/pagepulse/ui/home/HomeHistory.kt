@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pabi277.pagepulse.data.AuditRecord
 import com.pabi277.pagepulse.data.ScoreTrend
@@ -135,7 +137,7 @@ internal fun HistoryList(
             items(records, key = { it.id }) { record ->
                 SwipeToDeleteItem(
                     onDelete = { onDeleteRecord(record) },
-
+                    modifier = Modifier.animateItem(),
                 ) {
                     HistoryRow(
                         record = record,
@@ -174,7 +176,11 @@ internal fun HistoryList(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeToDeleteItem(onDelete: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToDeleteItem(
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             if (value == SwipeToDismissBoxValue.EndToStart) {
@@ -187,6 +193,7 @@ private fun SwipeToDeleteItem(onDelete: () -> Unit, content: @Composable () -> U
     )
     SwipeToDismissBox(
         state = dismissState,
+        modifier = modifier,
         backgroundContent = {
             Box(
                 modifier = Modifier
@@ -340,7 +347,13 @@ private fun ScoreChip(score: Int?) {
         Text(
             text = score?.toString() ?: "—",
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp).semantics {
+                        contentDescription = if (score == null) {
+                            "No score yet"
+                        } else {
+                            "Feel score $score"
+                        }
+                    },
         )
     }
 }

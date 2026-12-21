@@ -304,6 +304,79 @@ class HomeScreensRoboTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase6-schedule-dialog.png")
     }
 
+
+    @Test
+    fun phase7DarkDoneFrame() {
+        // Dark-theme completeness for the phase-5/6 surfaces (report actions).
+        compose.setContent {
+            PagePulseTheme(darkTheme = true) {
+                AuditRunScreen(
+                    state = AuditRunState(
+                        url = "https://news.ycombinator.com",
+                        mode = RunMode.SCRIPTED,
+                        phase = Phase.DONE,
+                        widthDp = 1280,
+                        score = 74,
+                        reportReady = true,
+                        findings = emptyList(),
+                        transcript = listOf(
+                            TranscriptEntry(0, "load", note = "https://news.ycombinator.com"),
+                        ),
+                    ),
+                    onBack = {}, onCancel = {}, onFinishManual = {}, onWebViewReady = {},
+                    onOpenReport = {}, onShareReport = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase7-dark-done.png")
+    }
+
+    @Test
+    fun phase7LargeFontHistoryFrame() {
+        // 200% font: trend delta + schedule icon + score chip must survive.
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(
+                AuditRecord("r1", "https://news.ycombinator.com", now - 86_400_000, 62, 9),
+                AuditRecord("r2", "https://news.ycombinator.com", now, 78, 12),
+            ),
+        )
+        ScheduleStore(RuntimeEnvironment.getApplication()).set("r2", now + 3_600_000)
+        val vm = appVm()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = LocalDensity.current.density,
+                    fontScale = 2f,
+                ),
+            ) {
+                PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+            }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase7-largefont-history.png")
+    }
+
+    @Test
+    fun phase7MotionFrame() {
+        // Mid-crossfade of the calm-but-alive screen transition (200 ms spec,
+        // captured at +100 ms on a manual clock — deterministic).
+        compose.mainClock.autoAdvance = false
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNode(hasSetTextAction()).performTextInput("example.com")
+        compose.mainClock.advanceTimeBy(250)
+        compose.onNodeWithText("Audit page").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase7-motion.png")
+    }
+
     @Test
     fun urlFieldAcceptsTyping() {
         // Strict end-to-end input check, isolated from the frame tests so

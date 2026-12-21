@@ -1,6 +1,11 @@
 package com.pabi277.pagepulse.ui
 
 import android.webkit.WebView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -25,6 +30,7 @@ import com.pabi277.pagepulse.ui.home.HomeScreen
 import com.pabi277.pagepulse.ui.home.HomeViewModel
 import com.pabi277.pagepulse.ui.home.SharedSeed
 import com.pabi277.pagepulse.ui.share.ShareUtils
+import com.pabi277.pagepulse.ui.theme.Motion
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
 
 /**
@@ -76,7 +82,18 @@ fun AppRoot(
 
     val state by viewModel.state.collectAsState()
 
-    when (val current = screen) {
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            fadeIn(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase))
+                .togetherWith(
+                    fadeOut(animationSpec = tween(Motion.SCREEN_FADE_MS, easing = Motion.CalmEase)),
+                )
+        },
+        label = "screen",
+        modifier = Modifier.fillMaxSize(),
+    ) { current ->
+        when (current) {
         is Screen.Home -> {
             HomeScreen(
                 state = state,
@@ -105,6 +122,7 @@ fun AppRoot(
             onExit = { screen = Screen.Home },
             modifier = modifier,
         )
+        }
     }
 }
 
