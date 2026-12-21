@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
@@ -38,7 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.pabi277.pagepulse.data.AuditRecord
+import com.pabi277.pagepulse.data.ScoreTrend
 import com.pabi277.pagepulse.data.UrlValidator
+import com.pabi277.pagepulse.reaudit.ReauditScheduler
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -102,6 +105,17 @@ internal fun HistoryList(
     onDeleteRecord: (AuditRecord) -> Unit,
     onShareRecord: (AuditRecord) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    // Bumped on every schedule/cancel so the rows re-read the store.
+    var scheduleVersion by remember { mutableStateOf(0) }
+    var scheduleTarget by remember { mutableStateOf<AuditRecord?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ -> /* schedule is already stored; permission only gates the notice */ }
+    val scheduledIds = remember(records, scheduleVersion) {
+        records.associate { it.id to ReauditScheduler.isScheduled(context, it.id) }
+    }
+
     Column(Modifier.padding(top = 8.dp)) {
         Text(
             "Past audits",
@@ -124,9 +138,35 @@ internal fun HistoryList(
                         onClick = { onOpenRecord(record) },
                         onShare = { onShareRecord(record) },
                         shareEnabled = hasReport(record),
+                        scheduled = scheduledIds[record.id] == true,
+                        delta = ScoreTrend.delta(records, record),
+                        onScheduleClick = {
+                            if (scheduledIds[record.id] == true) {
+                                ReauditScheduler.cancel(context, record.id)
+                            } else if (notificationsDenied(context)) {
+                                scheduleTarget = record
+                            } else {
+                                ReauditScheduler.schedule(context, record)
+                            }
+                            scheduleVersion++
+                        },
                     )
                 }
             }
+        }
+        scheduleTarget?.let { target ->
+            ScheduleDialog(
+                host = UrlValidator.hostOf(target.url),
+                onConfirm = {
+                    ReauditScheduler.schedule(context, target)
+                    if (notificationsDenied(context)) {
+                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    scheduleTarget = null
+                    scheduleVersion++
+                },
+                onDismiss = { scheduleTarget = null },
+            )
         }
     }
 }
@@ -164,13 +204,15 @@ private fun SwipeToDeleteItem(onDelete: () -> Unit, content: @Composable () -> U
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HistoryRow(
     record: AuditRecord,
     onClick: () -> Unit,
     onShare: () -> Unit,
     shareEnabled: Boolean,
+    scheduled: Boolean,
+    delta: Int?,
+    onScheduleClick: () -> Unit,
 ) {
     Card(
         onClick = onClick,
@@ -196,7 +238,34 @@ private fun HistoryRow(
                 )
             }
             Spacer(Modifier.width(8.dp))
+            delta?.let { d ->
+                Text(
+                    if (d > 0) "+$d" else "$d",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = when {
+                        d > 0 -> MaterialTheme.colorScheme.primary
+                        d < 0 -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                Spacer(Modifier.width(4.dp))
+            }
             ScoreChip(record.feelScore)
+            IconButton(onClick = onScheduleClick) {
+                Icon(
+                    Icons.Default.DateRange,
+                    contentDescription = if (scheduled) {
+                        "Re-audit scheduled — tap to cancel"
+                    } else {
+                        "Schedule re-audit"
+                    },
+                    tint = if (scheduled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             if (shareEnabled) {
                 IconButton(onClick = onShare) {
                     Icon(

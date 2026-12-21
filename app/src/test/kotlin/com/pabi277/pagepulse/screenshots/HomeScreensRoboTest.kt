@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,7 @@ import com.pabi277.pagepulse.audit.RunMode
 import com.pabi277.pagepulse.audit.TranscriptEntry
 import com.pabi277.pagepulse.data.AuditIndex
 import com.pabi277.pagepulse.data.AuditRecord
+import com.pabi277.pagepulse.reaudit.ScheduleStore
 import com.pabi277.pagepulse.ui.AppRoot
 import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
 import com.pabi277.pagepulse.ui.home.HistoryStatus
@@ -60,6 +62,8 @@ class HomeScreensRoboTest {
         val cm = RuntimeEnvironment.getApplication()
             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.clearPrimaryClip()
+        RuntimeEnvironment.getApplication()
+            .getSharedPreferences("reaudit", 0).edit().clear().commit()
     }
 
     private fun appVm() = HomeViewModel(RuntimeEnvironment.getApplication())
@@ -258,6 +262,46 @@ class HomeScreensRoboTest {
         compose.onNodeWithText("Open report").assertExists()
         compose.onNodeWithText("Share report").assertExists()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase5-report.png")
+    }
+
+
+    @Test
+    fun phase6HistoryFrame() {
+        // Trend delta (+16 on the newer same-URL run) + scheduled clock icon.
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(
+                AuditRecord("r1", "https://news.ycombinator.com", now - 86_400_000, 62, 9),
+                AuditRecord("r2", "https://news.ycombinator.com", now, 78, 12),
+                AuditRecord("r3", "https://example.com/pricing", now - 3_600_000, 91, 3),
+            ),
+        )
+        ScheduleStore(RuntimeEnvironment.getApplication()).set("r2", now + 3_600_000)
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase6-history.png")
+    }
+
+    @Test
+    fun phase6ScheduleDialogFrame() {
+        val now = System.currentTimeMillis()
+        AuditIndex(File(RuntimeEnvironment.getApplication().filesDir, "audits")).write(
+            listOf(AuditRecord("s1", "https://example.com/pricing", now, 91, 3)),
+        )
+        val vm = appVm()
+        compose.setContent {
+            PagePulseTheme { AppRoot(sharedSeed = null, viewModel = vm) }
+        }
+        waitFor(vm, HistoryStatus.READY)
+        compose.onNodeWithContentDescription("Schedule re-audit").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Schedule re-audit?", substring = false)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/phase6-schedule-dialog.png")
     }
 
     @Test

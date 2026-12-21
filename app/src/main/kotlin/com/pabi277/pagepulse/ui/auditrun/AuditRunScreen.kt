@@ -1,8 +1,6 @@
 package com.pabi277.pagepulse.ui.auditrun
 
-import android.content.Context
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.pabi277.pagepulse.audit.AuditRunState
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.TranscriptEntry
+import com.pabi277.pagepulse.audit.WebViewFactory
 import com.pabi277.pagepulse.audit.Width
 
 private const val MS_PER_SECOND = 1000L
@@ -116,7 +115,7 @@ private fun ScriptedBody(
         TranscriptList(state.transcript)
         HorizontalDivider()
         AndroidView(
-            factory = { ctx -> createAuditWebView(ctx, onWebViewReady) },
+            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
             modifier = Modifier
                 .width(state.widthDp.dp)
                 .height(state.heightDp.dp),
@@ -132,7 +131,7 @@ private fun ManualBody(
 ) {
     Column(Modifier.fillMaxSize()) {
         AndroidView(
-            factory = { ctx -> createAuditWebView(ctx, onWebViewReady) },
+            factory = { ctx -> WebViewFactory.create(ctx, onWebViewReady) },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -241,15 +240,4 @@ private fun phaseLabel(state: AuditRunState): String = when (state.phase) {
     Phase.CANCELLED -> "Cancelled"
 }
 
-private fun createAuditWebView(context: Context, onReady: (WebView) -> Unit): WebView =
-    WebView(context).apply {
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.allowFileAccess = false
-        settings.allowContentAccess = false
-        settings.mediaPlaybackRequiresUserGesture = true
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
-        webViewClient = WebViewClient()
-        onReady(this)
-    }
+

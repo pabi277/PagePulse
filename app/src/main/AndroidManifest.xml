@@ -5,6 +5,7 @@
          (AppFlow law 6). INTERNET: the app's entire purpose is loading the
          page YOU asked to audit — no other network use, no backend. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
 
     <application
