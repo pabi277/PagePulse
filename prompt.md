@@ -62,23 +62,21 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
-- Phase 4 ✅ **audit engine + Feel Score** — run 50691067592
-  (2026-12-20), `app-progress-apk` green; injected checks JS (layout,
-  motion inventory + `transition: all` gate, a11y, hygiene), stable-id
-  findings, Feel Score with motion gate (model numbers recorded in
-  `docs/phases/04-audit-engine.md`), `findings.json`, transport/console
-  signals (SSL via `ERROR_FAILED_SSL_HANDSHAKE` — SDK 37 dropped
-  `SslError`). Visual Pass self-review 49/60 (owner ratification
-  pending). Phases 0–3 also ✅ (see `docs/phases/`).
+- Phase 5 ✅ **report suite** — run 50736651949 (2026-12-21),
+  `app-progress-apk` green; `report.html` (self-contained, dim bars,
+  Fix-Diff ± marks, copy-summary), `findings.json`, `score-card.png`,
+  `report.zip` (flat, paths work after unzip), FileProvider share/open
+  from DONE screen + history share icon; DONE screen now stays open
+  (Finished auto-exit removed). Visual Pass self-review 50/60 (owner
+  ratification pending). Phases 0–4 also ✅ (see `docs/phases/`).
 - Decisions digest: no hard deadline · free, no ads · English only ·
   Samsung Galaxy A35 · MIT · AI = report-only · all 8 Tier-1 additions +
   ZIP export · scheduled re-audit phase · manual watch mode in v1 ·
   references agent-generated · stack Option A (Konsta/Tailwind/Vite).
-- Next: **phase 5 — report & share** — parts:
-  5.1 self-contained `report.html` (score, six-dim bars, findings from
-  `findings.json`, thumbnails, motion inventory) · 5.2 "Copy summary for
-  AI" plain-text block · 5.3 share intent (+ ZIP export) · 5.4 Visual
-  Pass + record.
+- Next: **phase 6 — scheduled re-audit + notification** — parts:
+  6.1 WorkManager re-run of a past audit · 6.2 "Feel score improved
+  62 → 78" notification (delta from `AuditIndex.feelScore`) · 6.3
+  history trend surface · 6.4 Visual Pass + record.
 - Open risks / owner items: confirm A35 Android version (release pass) ·
   Channel-A work is now agent-generated (no owner inputs needed) ·
   detekt 1.23.8 on Gradle 9.7.1 is the one version-risk on first CI — if
@@ -88,9 +86,9 @@ weak chat and treat its output as final.
 
 1. Read `docs/ROADMAP.md`, `docs/DECISIONS.md`, and the latest
    `docs/phases/` record — trust the repo, not memory.
-2. Implement **phase 5** (or the commanded phase), all its parts,
+2. Implement **phase 6** (or the commanded phase), all its parts,
    evidence-first.
 3. End with: CI green (incl. no-device gate) + `app-progress-apk` ·
-   `docs/phases/05-report-share.md` · roadmap row ✅ · this file updated ·
+   `docs/phases/06-scheduled-reaudit.md` · roadmap row ✅ · this file updated ·
    short report · **the next-chat prompt printed in chat** (thinking-model
    request first) · stop at the approval gate.
