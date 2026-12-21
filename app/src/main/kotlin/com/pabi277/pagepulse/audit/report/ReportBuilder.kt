@@ -86,19 +86,32 @@ object ReportBuilder {
             append("Title: ").append(it).append('\n')
         }
         append("Date: ").append(formatDate(input.createdAtEpochMs)).append('\n')
-        val score = input.score
-        if (score != null) {
+        append(scoreLines(input))
+        append(findingLines(input.findings))
+        diffFor(input)?.let { d -> append(diffLines(d, input)) }
+        append(transportLines(input))
+        append("Screenshots: ").append(input.shotNames.joinToString(", ")).append('\n')
+    }
+
+    private fun scoreLines(input: ReportInput): String {
+        val score = input.score ?: return ""
+        return buildString {
             append("Feel Score: ").append(score.total).append("/100")
             append(" (").append(dimsInline(score)).append(")\n")
-            if (score.motionGated) append("Motion gate: active (motion issues cap the score)\n")
+            if (score.motionGated) {
+                append("Motion gate: active (motion issues cap the score)\n")
+            }
         }
-        val errors = input.findings.count { it.severity == Severity.ERROR }
-        val warns = input.findings.count { it.severity == Severity.WARN }
-        val infos = input.findings.count { it.severity == Severity.INFO }
+    }
+
+    private fun findingLines(findings: List<Finding>): String = buildString {
+        val errors = findings.count { it.severity == Severity.ERROR }
+        val warns = findings.count { it.severity == Severity.WARN }
+        val infos = findings.count { it.severity == Severity.INFO }
         append("Findings: ").append(errors).append(" error, ")
             .append(warns).append(" warn, ").append(infos).append(" info\n")
         for (severity in Severity.entries) {
-            val group = input.findings.filter { it.severity == severity }
+            val group = findings.filter { it.severity == severity }
             if (group.isEmpty()) continue
             append('\n').append(severity.name).append(":\n")
             for (f in group) {
@@ -106,30 +119,34 @@ object ReportBuilder {
                     .append(f.message).append('\n')
             }
         }
-        diffFor(input)?.let { d ->
-            append("\nFix-Diff vs previous audit: ")
-            append(d.previousScore ?: "?").append(" → ").append(d.currentScore ?: input.score?.total ?: "?")
-            d.scoreDelta?.let { delta ->
-                append(" (").append(if (delta >= 0) "+" else "").append(delta).append(')')
-            }
-            append('\n')
-            append("New findings: ").append(d.added.size)
-                .append(", fixed: ").append(d.fixed.size).append('\n')
-        }
-        val t = input.transport
-        append("\nTransport: ")
-        append(
-            listOfNotNull(
-                t.httpError?.let { "HTTP $it" },
-                t.redirectedTo?.let { "redirected to $it" },
-                t.sslError?.let { "SSL error: $it" },
-            ).joinToString("; ").ifBlank { "ok" },
-        )
-        if (t.consoleErrors.isNotEmpty()) {
-            append(" · console: ").append(t.consoleErrors.size).append(" error(s)")
+    }
+
+    private fun diffLines(d: FindingDiff, input: ReportInput): String = buildString {
+        append("\nFix-Diff vs previous audit: ")
+        append(d.previousScore ?: "?").append(" → ")
+            .append(d.currentScore ?: input.score?.total ?: "?")
+        d.scoreDelta?.let { delta ->
+            append(" (").append(if (delta >= 0) "+" else "").append(delta).append(')')
         }
         append('\n')
-        append("Screenshots: ").append(input.shotNames.joinToString(", ")).append('\n')
+        append("New findings: ").append(d.added.size)
+            .append(", fixed: ").append(d.fixed.size).append('\n')
+    }
+
+    private fun transportLines(input: ReportInput): String {
+        val t = input.transport
+        val summary = listOfNotNull(
+            t.httpError?.let { "HTTP $it" },
+            t.redirectedTo?.let { "redirected to $it" },
+            t.sslError?.let { "SSL error: $it" },
+        ).joinToString("; ").ifBlank { "ok" }
+        return buildString {
+            append("\nTransport: ").append(summary)
+            if (t.consoleErrors.isNotEmpty()) {
+                append(" · console: ").append(t.consoleErrors.size).append(" error(s)")
+            }
+            append('\n')
+        }
     }
 
     /** Diff with the current score filled in (shared by HTML + summary). */
