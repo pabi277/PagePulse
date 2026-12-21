@@ -1,8 +1,11 @@
 package com.pabi277.pagepulse.audit.report
 
 import android.util.Base64
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
 import com.pabi277.pagepulse.data.AuditIndex
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -18,6 +21,9 @@ data class SavedReportMeta(
     val findings: List<Finding> = emptyList(),
     val shotNames: List<String> = emptyList(),
     val motionReport: MotionReport? = null,
+    val deepHealth: DeepHealthReport? = null,
+    val pages: List<PageAuditSummary> = emptyList(),
+    val brokenLinks: List<BrokenLink> = emptyList(),
     val pinnedNotes: List<String> = emptyList(),
     val previousAuditId: String? = null,
     val previousScore: Int? = null,
@@ -64,12 +70,16 @@ object ReportSuite {
      * Writes findings.json, meta.json, report.html, score-card.png and
      * report.zip into the audit's folder. True when the whole set landed.
      */
+    @Suppress("LongParameterList")
     fun assemble(
         shotsDir: File,
         input: ReportInput,
         embedBase64: Boolean = true,
         motionReport: MotionReport? = null,
         pinnedNotes: List<String> = emptyList(),
+        deepHealth: DeepHealthReport? = null,
+        pages: List<PageAuditSummary> = emptyList(),
+        brokenLinks: List<BrokenLink> = emptyList(),
     ): Boolean = runCatching {
         val auditDir = shotsDir.parentFile ?: error("shots dir has no parent")
         val storageRoot = auditDir.parentFile
@@ -90,6 +100,9 @@ object ReportSuite {
                     findings = input.findings,
                     shotNames = input.shotNames,
                     motionReport = motionReport,
+                    deepHealth = deepHealth,
+                    pages = pages,
+                    brokenLinks = brokenLinks,
                     pinnedNotes = pinnedNotes,
                     previousAuditId = prevId,
                     previousScore = input.previous?.feelScore,
@@ -98,7 +111,15 @@ object ReportSuite {
             ),
         )
         File(shotsDir, "report.html").writeText(
-            ReportBuilder.build(input, inlineImages, motionReport, pinnedNotes),
+            ReportBuilder.build(
+                input = input,
+                inlineImages = inlineImages,
+                motionReport = motionReport,
+                pinnedNotes = pinnedNotes,
+                deepHealth = deepHealth,
+                pages = pages,
+                brokenLinks = brokenLinks,
+            ),
         )
         ScoreCardRenderer.render(input, File(shotsDir, "score-card.png"))
         ReportPackager.packageAudit(auditDir) != null

@@ -17,9 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,19 +37,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.pabi277.pagepulse.audit.AuditRunState
-import com.pabi277.pagepulse.audit.CommandLine
 import com.pabi277.pagepulse.audit.ConsoleEntry
 import com.pabi277.pagepulse.audit.ConsoleLevel
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.SheetTab
+import com.pabi277.pagepulse.audit.ShotRecord
 import com.pabi277.pagepulse.audit.TranscriptEntry
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.Severity
-import com.pabi277.pagepulse.audit.console.CommandRunner
 import com.pabi277.pagepulse.ui.theme.SemanticColors
 
 private const val MS_PER_SECOND = 1000L
@@ -76,6 +72,8 @@ internal fun InspectorSheetBody(
     onFlagIssue: (String) -> Unit,
     onToggleHighlights: () -> Unit,
     onFinishManual: () -> Unit,
+    onSaveShot: (ShotRecord) -> Unit = {},
+    onShareShot: (ShotRecord) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -100,10 +98,14 @@ internal fun InspectorSheetBody(
             )
             SheetTab.TERMINAL -> TerminalTabContent(
                 lines = state.terminal,
+                shots = state.shots,
+                history = state.commandHistory,
                 onRunCommand = onRunCommand,
                 onRunBatch = onRunBatch,
                 onClear = onClearTerminal,
                 onCopyText = onCopyText,
+                onSaveShot = onSaveShot,
+                onShareShot = onShareShot,
             )
         }
     }
@@ -275,6 +277,9 @@ private fun ChecksTabContent(state: AuditRunState, onCopyText: (String) -> Unit)
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
+        state.deepHealth?.let { deep ->
+            item { DeepHealthSummaryCard(deep) }
+        }
         state.motionReport?.let { motion ->
             item { Motion3dSummaryCard(motion) }
         }
@@ -290,6 +295,33 @@ private fun ChecksTabContent(state: AuditRunState, onCopyText: (String) -> Unit)
             items(state.findings, key = { it.id }) { finding ->
                 FindingRowCard(state.url, finding, onCopyText)
             }
+        }
+    }
+}
+
+@Composable
+private fun DeepHealthSummaryCard(d: DeepHealthReport) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                "Web Vitals, SEO & Contrast",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "TTFB ${d.ttfbMs}ms · LCP ${d.lcpMs}ms · CLS ${d.cls} · DOM ${d.domNodes}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Broken img: ${d.brokenImages} · No alt: ${d.missingAlt} · " +
+                    "Low contrast: ${d.lowContrastCount} · Sticky: ${d.stickyHeaderPct}%",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -454,141 +486,4 @@ private fun ConsoleEntriesList(visible: List<ConsoleEntry>) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
         }
     }
-}
-
-@Composable
-private fun TerminalTabContent(
-    lines: List<CommandLine>,
-    onRunCommand: (String) -> Unit,
-    onRunBatch: (String) -> Unit,
-    onClear: () -> Unit,
-    onCopyText: (String) -> Unit,
-) {
-    var input by remember { mutableStateOf("") }
-    var showBatch by remember { mutableStateOf(false) }
-    val submit: () -> Unit = {
-        if (input.isNotBlank()) {
-            onRunCommand(input)
-            input = ""
-        }
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TerminalOutputBox(lines)
-        TerminalChipsRow(onRunCommand)
-        TerminalInputRow(input = input, onInputChange = { input = it }, onSubmit = submit)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { showBatch = true }) { Text("Paste batch") }
-            TextButton(onClick = {
-                onCopyText(lines.joinToString("\n") { if (it.isCommand) "> ${it.text}" else it.text })
-            }) { Text("Copy result") }
-            TextButton(onClick = onClear) { Text("Clear") }
-        }
-    }
-    if (showBatch) {
-        BatchCommandDialog(
-            onRun = { block ->
-                onRunBatch(block)
-                showBatch = false
-            },
-            onDismiss = { showBatch = false },
-        )
-    }
-}
-
-@Composable
-private fun TerminalOutputBox(lines: List<CommandLine>) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = SHEET_CONTENT_MIN_DP.dp, max = 260.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (lines.isEmpty()) {
-            item {
-                Text(
-                    "Type a command (e.g. `check 3d`, `resize 480`, `zoom 200`, `shot`) or tap a chip.",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        items(lines, key = { it.id }) { line ->
-            Text(
-                if (line.isCommand) "> ${line.text}" else line.text,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = when {
-                    !line.ok -> MaterialTheme.colorScheme.error
-                    line.isCommand -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TerminalChipsRow(onRunCommand: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        CommandRunner.QUICK_CHIPS.forEach { chip ->
-            FilterChip(
-                selected = false,
-                onClick = { onRunCommand(chip) },
-                label = {
-                    Text(chip, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun TerminalInputRow(
-    input: String,
-    onInputChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = input,
-            onValueChange = onInputChange,
-            placeholder = { Text("resize 480 · check 3d · shot") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onSubmit() }),
-            modifier = Modifier.weight(1f),
-        )
-        Button(onClick = onSubmit) { Text("Run") }
-    }
-}
-
-@Composable
-private fun BatchCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
-    var block by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Paste command block") },
-        text = {
-            OutlinedTextField(
-                value = block,
-                onValueChange = { block = it },
-                placeholder = { Text("resize 480\ncheck overflow\ncheck 3d\nzoom 200\nshot") },
-                minLines = 5,
-                maxLines = 10,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onRun(block) }) { Text("Run block") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
 }

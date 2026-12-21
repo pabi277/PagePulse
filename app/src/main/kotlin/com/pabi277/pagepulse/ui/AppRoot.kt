@@ -35,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.RunMode
+import com.pabi277.pagepulse.audit.crawl.CrawlMode
 import com.pabi277.pagepulse.data.AppSettings
 import com.pabi277.pagepulse.data.AuditIndex
 import com.pabi277.pagepulse.data.SettingsStore
@@ -56,7 +57,12 @@ private const val DOUBLE_BACK_WINDOW_MS = 2_000L
 
 private sealed interface Screen {
     data object Home : Screen
-    data class AuditRun(val url: String, val mode: RunMode) : Screen
+    data class AuditRun(
+        val url: String,
+        val mode: RunMode,
+        val crawlMode: CrawlMode = CrawlMode.SINGLE,
+        val customUrls: List<String> = emptyList(),
+    ) : Screen
     data class Report(val auditId: String) : Screen
     data object Settings : Screen
 }
@@ -80,10 +86,14 @@ fun AppRoot(
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var consumedSeedId by remember { mutableStateOf(-1L) }
     var auditRunSeq by remember { mutableIntStateOf(0) }
+    var crawlMode by remember { mutableStateOf(CrawlMode.SINGLE) }
+    var customUrlsDraft by remember { mutableStateOf("") }
 
     fun startRun(url: String, mode: RunMode) {
         auditRunSeq += 1
-        screen = Screen.AuditRun(url, mode)
+        val extras = customUrlsDraft.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val chosenCrawl = if (mode == RunMode.MANUAL) CrawlMode.SINGLE else crawlMode
+        screen = Screen.AuditRun(url, mode, chosenCrawl, extras)
     }
 
     LaunchedEffect(sharedSeed) {
@@ -110,6 +120,10 @@ fun AppRoot(
         auditsRoot = auditsRoot,
         settings = settings,
         auditRunSeq = auditRunSeq,
+        crawlMode = crawlMode,
+        customUrlsDraft = customUrlsDraft,
+        onCrawlModeChange = { crawlMode = it },
+        onCustomUrlsChange = { customUrlsDraft = it },
         viewModel = viewModel,
         onNavigate = { screen = it },
         onStartRun = ::startRun,
@@ -133,12 +147,17 @@ private fun DoubleBackExitGuard(enabled: Boolean, context: Context) {
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun ScreenRouter(
     screen: Screen,
     state: HomeUiState,
     auditsRoot: File,
     settings: AppSettings,
     auditRunSeq: Int,
+    crawlMode: CrawlMode,
+    customUrlsDraft: String,
+    onCrawlModeChange: (CrawlMode) -> Unit,
+    onCustomUrlsChange: (String) -> Unit,
     viewModel: HomeViewModel,
     onNavigate: (Screen) -> Unit,
     onStartRun: (String, RunMode) -> Unit,
@@ -157,6 +176,10 @@ private fun ScreenRouter(
                 state = state,
                 auditsRoot = auditsRoot,
                 settings = settings,
+                crawlMode = crawlMode,
+                customUrlsDraft = customUrlsDraft,
+                onCrawlModeChange = onCrawlModeChange,
+                onCustomUrlsChange = onCustomUrlsChange,
                 viewModel = viewModel,
                 onNavigate = onNavigate,
                 onStartRun = onStartRun,
@@ -197,10 +220,15 @@ private fun ScreenRouter(
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun HomeDestination(
     state: HomeUiState,
     auditsRoot: File,
     settings: AppSettings,
+    crawlMode: CrawlMode,
+    customUrlsDraft: String,
+    onCrawlModeChange: (CrawlMode) -> Unit,
+    onCustomUrlsChange: (String) -> Unit,
     viewModel: HomeViewModel,
     onNavigate: (Screen) -> Unit,
     onStartRun: (String, RunMode) -> Unit,
@@ -229,6 +257,10 @@ private fun HomeDestination(
         onRetryHistory = viewModel::refreshHistory,
         onOpenSettings = { onNavigate(Screen.Settings) },
         reauditDelayHours = settings.reauditHours,
+        crawlMode = crawlMode,
+        onCrawlModeChange = onCrawlModeChange,
+        customUrlsDraft = customUrlsDraft,
+        onCustomUrlsChange = onCustomUrlsChange,
         modifier = modifier,
     )
     LaunchedEffect(Unit) {
@@ -281,6 +313,7 @@ private fun AuditRunHost(
     }
     val runState by runVm.state.collectAsState()
     val consoleSignal by runVm.consoleOpenSeq.collectAsState()
+    val gallerySignal by runVm.galleryOpenSeq.collectAsState()
     OrientationEffect(context = context, landscape = runState.landscape)
     AuditRunScreen(
         state = runState,
@@ -309,10 +342,13 @@ private fun AuditRunHost(
         onFlagIssue = runVm.engine::flagIssue,
         onToggleHighlights = runVm.engine::toggleIssueHighlights,
         onGoBackInPage = runVm.engine::goBackInPage,
+        onSaveShot = runVm::saveShotToGallery,
+        onShareShot = runVm::shareShot,
         openConsoleSignal = consoleSignal,
+        openGallerySignal = gallerySignal,
         modifier = modifier,
     )
-    LaunchedEffect(runVm, run) { runVm.start(run.url, run.mode) }
+    LaunchedEffect(runVm, run) { runVm.start(run.url, run.mode, run.crawlMode, run.customUrls) }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)

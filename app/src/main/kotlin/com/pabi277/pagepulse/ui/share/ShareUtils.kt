@@ -53,4 +53,18 @@ object ShareUtils {
         openReportIntent(context, auditId)?.let { intent ->
             runCatching { context.startActivity(intent) }.isSuccess
         } ?: false
+
+    /** Share one PNG screenshot (e.g. from Terminal `shots` gallery) via FileProvider. */
+    fun shareImage(context: Context, imageFile: File): Boolean {
+        if (!imageFile.exists()) return false
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, AUTHORITY, imageFile)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, "Share screenshot"))
+        }.isSuccess
+    }
 }

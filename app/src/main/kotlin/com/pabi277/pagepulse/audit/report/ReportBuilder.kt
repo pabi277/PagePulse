@@ -1,9 +1,12 @@
 package com.pabi277.pagepulse.audit.report
 
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.ScoreResult
 import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,11 +99,15 @@ object ReportBuilder {
     }
 
     /** The full self-contained HTML document (inlineImages embeds base64 when provided). */
+    @Suppress("LongParameterList")
     fun build(
         input: ReportInput,
         inlineImages: Map<String, String> = emptyMap(),
         motionReport: MotionReport? = null,
         pinnedNotes: List<String> = emptyList(),
+        deepHealth: DeepHealthReport? = null,
+        pages: List<PageAuditSummary> = emptyList(),
+        brokenLinks: List<BrokenLink> = emptyList(),
     ): String {
         val diff = diffFor(input)
         return buildString {
@@ -111,6 +118,9 @@ object ReportBuilder {
             append(header(input))
             append(scoreCard(input))
             diff?.let { append(diffCard(it)) }
+            if (pages.size > 1) append(pagesSection(pages))
+            if (brokenLinks.isNotEmpty()) append(brokenLinksSection(brokenLinks))
+            deepHealth?.let { append(deepHealthSection(it)) }
             motionReport?.let { append(motionSection(it)) }
             if (pinnedNotes.isNotEmpty()) append(notesSection(pinnedNotes))
             append(findingsSection(input.findings))
@@ -287,6 +297,37 @@ object ReportBuilder {
             append("</ul>")
         }
         append("</section>")
+    }
+
+    private fun pagesSection(pages: List<PageAuditSummary>): String = buildString {
+        append("<section class=\"card\"><h2>Crawled pages (").append(pages.size).append(")</h2><ul class=\"findings\">")
+        for (p in pages) {
+            append("<li><strong>").append(esc(p.path)).append("</strong> — Score ")
+                .append(p.score?.toString() ?: "—").append(" · ")
+                .append(p.findingCount).append(" finding(s)")
+            p.statusCode?.let { append(" · HTTP ").append(it) }
+            append("</li>")
+        }
+        append("</ul></section>")
+    }
+
+    private fun brokenLinksSection(links: List<BrokenLink>): String = buildString {
+        append("<section class=\"card\"><h2>Broken links (").append(links.size).append(")</h2><ul class=\"findings\">")
+        for (l in links) {
+            append("<li><span class=\"pill error\">").append(esc(l.status)).append("</span> ")
+                .append(esc(l.targetUrl)).append(" <span class=\"muted\">on ").append(esc(l.sourcePage))
+                .append("</span></li>")
+        }
+        append("</ul></section>")
+    }
+
+    private fun deepHealthSection(d: DeepHealthReport): String = buildString {
+        append("<section class=\"card\"><h2>Web Vitals, SEO &amp; Contrast</h2>")
+        append("<p>TTFB <strong>").append(d.ttfbMs).append(" ms</strong> · LCP ")
+        append(d.lcpMs).append(" ms · CLS ").append(d.cls).append(" · DOM ").append(d.domNodes).append("</p>")
+        append("<p>Broken images: ").append(d.brokenImages).append(" · Missing alt: ").append(d.missingAlt)
+        append(" · Low contrast: ").append(d.lowContrastCount)
+        append(" · Sticky header: ").append(d.stickyHeaderPct).append("%</p></section>")
     }
 
     private fun shotsSection(input: ReportInput, inlineImages: Map<String, String>): String = buildString {

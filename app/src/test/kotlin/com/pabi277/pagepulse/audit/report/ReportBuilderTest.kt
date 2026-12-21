@@ -151,4 +151,33 @@ class ReportBuilderTest {
         assertTrue(fixPrompt.contains("360dp width"))
         assertTrue(fixPrompt.contains("overflow-360"))
     }
+
+    @Test
+    fun `multi page summaries broken links and deep vitals render safely`() {
+        val html = ReportBuilder.build(
+            input = input(),
+            deepHealth = com.pabi277.pagepulse.audit.checks.DeepHealthReport(
+                ttfbMs = 95,
+                lcpMs = 1400,
+                cls = 0.02,
+                domNodes = 420,
+                brokenImages = 1,
+                missingAlt = 2,
+                lowContrastCount = 1,
+                stickyHeaderPct = 10,
+            ),
+            pages = listOf(
+                com.pabi277.pagepulse.audit.crawl.PageAuditSummary("https://example.com/", "/", score = 90),
+                com.pabi277.pagepulse.audit.crawl.PageAuditSummary("https://example.com/pricing", "/pricing", score = 62, statusCode = 200),
+            ),
+            brokenLinks = listOf(
+                com.pabi277.pagepulse.audit.crawl.BrokenLink("/", "https://example.com/404", "HTTP 404"),
+            ),
+        )
+        assertTrue(html.contains("Crawled pages (2)"))
+        assertTrue(html.contains("/pricing"))
+        assertTrue(html.contains("Broken links (1)"))
+        assertTrue(html.contains("HTTP 404"))
+        assertTrue(html.contains("Web Vitals, SEO &amp; Contrast"))
+    }
 }

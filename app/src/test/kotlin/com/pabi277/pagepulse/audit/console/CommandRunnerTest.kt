@@ -1,6 +1,11 @@
 package com.pabi277.pagepulse.audit.console
 
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
+import com.pabi277.pagepulse.audit.checks.Finding
+import com.pabi277.pagepulse.audit.checks.MotionReport
+import com.pabi277.pagepulse.audit.checks.Severity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,50 +30,60 @@ class CommandRunnerTest {
         assertEquals(ParsedCommand.Scroll(1.0), CommandRunner.parse("scroll bottom"))
         assertEquals(ParsedCommand.Zoom(200), CommandRunner.parse("zoom 250"))
         assertEquals(ParsedCommand.Check("3d"), CommandRunner.parse("check 3d"))
-        assertEquals(ParsedCommand.Check("css"), CommandRunner.parse("check css"))
-        assertEquals(ParsedCommand.Check("fps"), CommandRunner.parse("check fps"))
+        assertEquals(ParsedCommand.Check("deep"), CommandRunner.parse("check deep"))
         assertEquals(ParsedCommand.Check("all"), CommandRunner.parse("check"))
         assertTrue(CommandRunner.parse("check bogus") is ParsedCommand.Invalid)
     }
 
     @Test
-    fun `blocks unsafe selectors and non-menu taps`() {
-        assertEquals(ParsedCommand.HighlightIssues, CommandRunner.parse("highlight issues"))
-        assertEquals(ParsedCommand.ClearHighlights, CommandRunner.parse("hl clear"))
-        assertEquals(ParsedCommand.HighlightSelector(".hero > h1"), CommandRunner.parse("highlight .hero > h1"))
+    fun `parses full screenshot command family and aliases`() {
+        assertEquals(ParsedCommand.Shot(ShotMode.Viewport, null), CommandRunner.parse("shot"))
+        assertEquals(ParsedCommand.Shot(ShotMode.Viewport, "hero_480"), CommandRunner.parse("screenshot hero_480"))
+        assertEquals(ParsedCommand.Shot(ShotMode.Full, "page1"), CommandRunner.parse("ss full page1"))
+        assertEquals(ParsedCommand.Shot(ShotMode.Annotated, "a"), CommandRunner.parse("snap annotated a"))
+        assertEquals(ParsedCommand.Shot(ShotMode.Widths, "all"), CommandRunner.parse("capture widths all"))
+        assertEquals(ParsedCommand.Shot(ShotMode.Element(".hero"), "h"), CommandRunner.parse("shot el .hero h"))
+        assertEquals(ParsedCommand.ListShots, CommandRunner.parse("shots"))
+        assertTrue(CommandRunner.parse("shot ../evil") is ParsedCommand.Invalid)
+        assertTrue(CommandRunner.parse("shot el '.x;alert(1)'") is ParsedCommand.Invalid)
+    }
+
+    @Test
+    fun `parses chains waits crawl macros and suggests typos`() {
+        val chain = CommandRunner.parseChain("resize 480 && waitload && shot annotated p480; perf")
+        assertEquals(4, chain.size)
+        assertEquals(ParsedCommand.Resize(480), chain[0])
+        assertEquals(ParsedCommand.WaitLoad, chain[1])
+        assertEquals(ParsedCommand.Shot(ShotMode.Annotated, "p480"), chain[2])
+        assertEquals(ParsedCommand.Perf, chain[3])
+        assertEquals(ParsedCommand.Crawl(12), CommandRunner.parse("crawl 12"))
+        assertEquals(ParsedCommand.WaitMs(500L), CommandRunner.parse("wait 500ms"))
+        assertEquals(ParsedCommand.Macro("mobile-sweep"), CommandRunner.parse("macro mobile-sweep"))
+        val typo = CommandRunner.parse("screnshot") as ParsedCommand.Invalid
+        assertTrue(typo.reason.contains("Did you mean"))
+        assertTrue(CommandRunner.suggest("sh").contains("shot"))
+    }
+
+    @Test
+    fun `blocks unsafe selectors and evaluates assertions`() {
         assertTrue(CommandRunner.parse("highlight '.x'); alert(1)") is ParsedCommand.Invalid)
         assertEquals(ParsedCommand.TapMenu, CommandRunner.parse("tap menu"))
         assertTrue(CommandRunner.parse("tap buy-now") is ParsedCommand.Invalid)
         assertTrue(CommandRunner.parse("eval alert(1)") is ParsedCommand.Invalid)
-    }
 
-    @Test
-    fun `parses shot labels notes and batch scripts`() {
-        assertEquals(ParsedCommand.Shot("hero_480"), CommandRunner.parse("shot hero_480"))
-        assertEquals(ParsedCommand.Shot(null), CommandRunner.parse("shot"))
-        assertTrue(CommandRunner.parse("shot ../evil") is ParsedCommand.Invalid)
-        assertEquals(ParsedCommand.Flag("menu jumps"), CommandRunner.parse("flag menu jumps"))
-
-        val batch = CommandRunner.parseBatch(
-            """
-            # AI-generated script
-            resize 480
-            // check layout
-            check overflow
-            shot check480
-            """.trimIndent(),
+        val snap = CommandAssertions.Snapshot(
+            findings = listOf(Finding("overflow-360", "spacing", Severity.ERROR, "Overflow", 360)),
+            consoleErrors = 0,
+            lastHttpStatus = 200,
+            motion = MotionReport(fps = 52),
+            deep = DeepHealthReport(h1Count = 1, missingAlt = 0, brokenImages = 0, lowContrastCount = 2),
         )
-        assertEquals(3, batch.size)
-        assertEquals(ParsedCommand.Resize(480), batch[0])
-        assertEquals(ParsedCommand.Check("overflow"), batch[1])
-        assertEquals(ParsedCommand.Shot("check480"), batch[2])
-    }
-
-    @Test
-    fun `help text lists key commands`() {
-        val text = CommandRunner.helpText()
-        assertTrue(text.contains("resize"))
-        assertTrue(text.contains("check <overflow|tap|motion|3d|css"))
-        assertTrue(text.contains("highlight"))
+        assertFalse(CommandAssertions.evaluate("no-overflow", snap).first)
+        assertTrue(CommandAssertions.evaluate("errors == 0", snap).first)
+        assertTrue(CommandAssertions.evaluate("fps >= 45", snap).first)
+        assertTrue(CommandAssertions.evaluate("status < 400", snap).first)
+        assertTrue(CommandAssertions.evaluate("h1 == 1", snap).first)
+        assertTrue(CommandAssertions.evaluate("alt", snap).first)
+        assertFalse(CommandAssertions.evaluate("contrast", snap).first)
     }
 }

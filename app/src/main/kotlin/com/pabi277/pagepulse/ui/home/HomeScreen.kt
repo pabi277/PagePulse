@@ -1,5 +1,7 @@
 package com.pabi277.pagepulse.ui.home
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
@@ -14,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.pabi277.pagepulse.audit.crawl.CrawlMode
 import com.pabi277.pagepulse.data.AuditRecord
 import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.ui.theme.PagePulseTheme
@@ -53,6 +58,10 @@ fun HomeScreen(
     onRetryHistory: () -> Unit,
     onOpenSettings: () -> Unit = {},
     reauditDelayHours: Long = 24L,
+    crawlMode: CrawlMode = CrawlMode.SINGLE,
+    onCrawlModeChange: (CrawlMode) -> Unit = {},
+    customUrlsDraft: String = "",
+    onCustomUrlsChange: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -75,6 +84,10 @@ fun HomeScreen(
         ) {
             UrlSection(
                 state = state,
+                crawlMode = crawlMode,
+                onCrawlModeChange = onCrawlModeChange,
+                customUrlsDraft = customUrlsDraft,
+                onCustomUrlsChange = onCustomUrlsChange,
                 onUrlChange = onUrlChange,
                 onAudit = onAudit,
                 onWatchManual = onWatchManual,
@@ -105,6 +118,10 @@ fun HomeScreen(
 @Composable
 private fun UrlSection(
     state: HomeUiState,
+    crawlMode: CrawlMode,
+    onCrawlModeChange: (CrawlMode) -> Unit,
+    customUrlsDraft: String,
+    onCustomUrlsChange: (String) -> Unit,
     onUrlChange: (String) -> Unit,
     onAudit: () -> Unit,
     onWatchManual: () -> Unit,
@@ -127,27 +144,44 @@ private fun UrlSection(
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onAudit,
-            enabled = valid,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Audit page")
+        Spacer(Modifier.height(6.dp))
+        CrawlModeRow(selected = crawlMode, onSelect = onCrawlModeChange)
+        if (crawlMode == CrawlMode.CUSTOM) {
+            OutlinedTextField(
+                value = customUrlsDraft,
+                onValueChange = onCustomUrlsChange,
+                label = { Text("Extra routes (one per line)") },
+                placeholder = { Text("/pricing\n/about\n/contact") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            )
         }
-        TextButton(
-            onClick = onWatchManual,
-            enabled = valid,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onAudit, enabled = valid, modifier = Modifier.fillMaxWidth()) {
+            Text(if (crawlMode == CrawlMode.SINGLE) "Audit page" else "Audit site (${crawlMode.label})")
+        }
+        TextButton(onClick = onWatchManual, enabled = valid, modifier = Modifier.fillMaxWidth()) {
             Text("Manual watch — explore it yourself")
         }
         state.clipboardSuggestion?.let { suggestion ->
             Spacer(Modifier.height(8.dp))
-            ClipboardBanner(
-                url = suggestion,
-                onUse = onClipboardUse,
-                onDismiss = onClipboardDismiss,
+            ClipboardBanner(url = suggestion, onUse = onClipboardUse, onDismiss = onClipboardDismiss)
+        }
+    }
+}
+
+@Composable
+private fun CrawlModeRow(selected: CrawlMode, onSelect: (CrawlMode) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CrawlMode.entries.forEach { mode ->
+            FilterChip(
+                selected = mode == selected,
+                onClick = { onSelect(mode) },
+                label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
             )
         }
     }

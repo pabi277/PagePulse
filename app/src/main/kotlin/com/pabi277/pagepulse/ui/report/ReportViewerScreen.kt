@@ -56,10 +56,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.ScoreResult
 import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
 import com.pabi277.pagepulse.audit.report.PreviousAudit
 import com.pabi277.pagepulse.audit.report.ReportBuilder
 import com.pabi277.pagepulse.audit.report.ReportInput
@@ -154,6 +157,7 @@ fun ReportViewerScreen(
     }
 }
 
+@Suppress("LongMethod") // Cohesive report section list (score, diff, vitals, pages, links, findings)
 @Composable
 private fun ReportBody(
     meta: SavedReportMeta,
@@ -184,6 +188,13 @@ private fun ReportBody(
             }
         }
         meta.motionReport?.let { m -> item { MotionSummaryCard(m) } }
+        meta.deepHealth?.let { d -> item { DeepHealthReportCard(d) } }
+        if (meta.pages.size > 1) {
+            item { CrawledPagesCard(meta.pages) }
+        }
+        if (meta.brokenLinks.isNotEmpty()) {
+            item { BrokenLinksCard(meta.brokenLinks) }
+        }
         item { ShotsStripCard(shotsDir, meta.shotNames, onOpenHtml) }
         if (meta.pinnedNotes.isNotEmpty()) {
             item { NotesCard(meta.pinnedNotes) }
@@ -338,6 +349,56 @@ private fun FixDiffCard(
                 }
                 Slider(value = split, onValueChange = { split = it })
                 Text("Slide to compare before (left) vs after (right).", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeepHealthReportCard(d: DeepHealthReport) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Web Vitals, SEO & Contrast", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "TTFB ${d.ttfbMs}ms · LCP ${d.lcpMs}ms · CLS ${d.cls} · DOM ${d.domNodes}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                "Broken img: ${d.brokenImages} · No alt: ${d.missingAlt} · " +
+                    "Low contrast: ${d.lowContrastCount} · Sticky: ${d.stickyHeaderPct}%",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CrawledPagesCard(pages: List<PageAuditSummary>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Crawled pages (${pages.size})", style = MaterialTheme.typography.titleSmall)
+            pages.forEach { p ->
+                val http = p.statusCode?.let { " · HTTP $it" }.orEmpty()
+                Text(
+                    "${p.path} — Score ${p.score ?: "—"} · ${p.findingCount} finding(s)$http",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrokenLinksCard(links: List<BrokenLink>) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Broken links (${links.size})", style = MaterialTheme.typography.titleSmall)
+            links.forEach { l ->
+                Text(
+                    "[${l.status}] ${l.targetUrl} (on ${l.sourcePage})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SemanticColors.Error,
+                )
             }
         }
     }

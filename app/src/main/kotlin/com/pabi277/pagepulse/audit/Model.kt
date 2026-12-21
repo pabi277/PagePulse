@@ -1,8 +1,12 @@
 package com.pabi277.pagepulse.audit
 
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.ScoreResult
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.CrawlMode
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
 import kotlinx.serialization.Serializable
 
 /**
@@ -62,6 +66,14 @@ data class CommandLine(
     val ok: Boolean = true,
 )
 
+/** One saved screenshot thumbnail entry for Terminal `shots` gallery. */
+data class ShotRecord(
+    val name: String,
+    val path: String,
+    val widthDp: Int,
+    val method: String = "pixelcopy",
+)
+
 /**
  * One walker/manual observation. Serializable — report embeds the
  * transcript in findings.json / report.html.
@@ -93,6 +105,12 @@ data class AuditRunState(
     val url: String = "",
     val pageTitle: String? = null,
     val mode: RunMode = RunMode.SCRIPTED,
+    val crawlMode: CrawlMode = CrawlMode.SINGLE,
+    val crawlCurrent: Int = 0,
+    val crawlTotal: Int = 1,
+    val crawledPages: List<PageAuditSummary> = emptyList(),
+    val brokenLinks: List<BrokenLink> = emptyList(),
+    val discoveredRoutes: List<String> = emptyList(),
     val phase: Phase = Phase.LOADING,
     val auditId: String? = null,
     val widthDp: Int = 360,
@@ -105,12 +123,16 @@ data class AuditRunState(
     val textZoomPercent: Int = 100,
     val transcript: List<TranscriptEntry> = emptyList(),
     val console: List<ConsoleEntry> = emptyList(),
+    val subresourceErrors: List<String> = emptyList(),
     val terminal: List<CommandLine> = emptyList(),
+    val commandHistory: List<String> = emptyList(),
+    val shots: List<ShotRecord> = emptyList(),
     val error: String? = null,
     val findings: List<Finding> = emptyList(),
     val score: Int? = null,
     val scoreResult: ScoreResult? = null,
     val motionReport: MotionReport? = null,
+    val deepHealth: DeepHealthReport? = null,
     val pinnedNotes: List<String> = emptyList(),
     val manualTapCount: Int = 0,
     val reportReady: Boolean = false,

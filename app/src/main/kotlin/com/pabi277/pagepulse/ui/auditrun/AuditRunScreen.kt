@@ -58,6 +58,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.pabi277.pagepulse.audit.AuditRunState
 import com.pabi277.pagepulse.audit.Phase
 import com.pabi277.pagepulse.audit.SheetTab
+import com.pabi277.pagepulse.audit.ShotRecord
 import com.pabi277.pagepulse.audit.WebViewFactory
 import com.pabi277.pagepulse.audit.Width
 import com.pabi277.pagepulse.data.UrlValidator
@@ -95,7 +96,10 @@ fun AuditRunScreen(
     onFlagIssue: (String) -> Unit = {},
     onToggleHighlights: () -> Unit = {},
     onGoBackInPage: () -> Boolean = { false },
+    onSaveShot: (ShotRecord) -> Unit = {},
+    onShareShot: (ShotRecord) -> Unit = {},
     openConsoleSignal: Int = 0,
+    openGallerySignal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by remember { mutableStateOf(SheetTab.STEPS) }
@@ -107,6 +111,12 @@ fun AuditRunScreen(
     LaunchedEffect(openConsoleSignal) {
         if (openConsoleSignal > 0) {
             activeTab = SheetTab.CONSOLE
+            sheetState.expand()
+        }
+    }
+    LaunchedEffect(openGallerySignal) {
+        if (openGallerySignal > 0) {
+            activeTab = SheetTab.TERMINAL
             sheetState.expand()
         }
     }
@@ -152,6 +162,8 @@ fun AuditRunScreen(
                 onCopyText = onCopyText,
                 onFlagIssue = onFlagIssue,
                 onToggleHighlights = onToggleHighlights,
+                onSaveShot = onSaveShot,
+                onShareShot = onShareShot,
             )
         },
     ) { innerPadding ->
@@ -186,6 +198,8 @@ private fun SheetContainer(
     onCopyText: (String) -> Unit,
     onFlagIssue: (String) -> Unit,
     onToggleHighlights: () -> Unit,
+    onSaveShot: (ShotRecord) -> Unit,
+    onShareShot: (ShotRecord) -> Unit,
 ) {
     PeekSummaryBar(
         state = state,
@@ -206,6 +220,8 @@ private fun SheetContainer(
         onFlagIssue = onFlagIssue,
         onToggleHighlights = onToggleHighlights,
         onFinishManual = onFinishManual,
+        onSaveShot = onSaveShot,
+        onShareShot = onShareShot,
     )
 }
 
@@ -439,15 +455,21 @@ private fun PeekHeaderRow(
 private fun peekMetaLine(state: AuditRunState): String {
     val errCount = state.console.count { it.level.name == "ERROR" }
     val consoleBit = if (errCount > 0) " · $errCount err" else ""
+    val fCount = state.findings.size
+    val fWord = if (fCount == 1) "finding" else "findings"
+    val crawlBit = if (state.crawlTotal > 1) " · p${state.crawlCurrent}/${state.crawlTotal}" else ""
     return when (state.phase) {
-        Phase.MANUAL -> "${state.manualTapCount} tap(s) recorded · swipe up for tools"
-        else -> "${state.findings.size} findings$consoleBit · swipe up for sheet"
+        Phase.MANUAL -> {
+            val tWord = if (state.manualTapCount == 1) "tap" else "taps"
+            "${state.manualTapCount} $tWord recorded · swipe up for tools"
+        }
+        else -> "$fCount $fWord$crawlBit$consoleBit · swipe up for sheet"
     }
 }
 
 private fun phaseLabel(state: AuditRunState): String = when (state.phase) {
     Phase.LOADING -> "Loading page…"
-    Phase.MANUAL -> "Manual exploration — take your time"
+    Phase.MANUAL -> "Manual watch — take your time"
     Phase.WALKING -> "Walking the page (safe steps only)…"
     Phase.CAPTURING -> "Capturing at ${state.widthDp} dp…"
     Phase.DONE -> "Done — Feel Score ${state.score ?: "—"}"

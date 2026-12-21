@@ -1,9 +1,6 @@
 package com.pabi277.pagepulse.audit
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.SystemClock
-import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -12,43 +9,49 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.pabi277.pagepulse.audit.checks.ChecksJs
+import com.pabi277.pagepulse.audit.checks.DeepAuditJs
+import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionCssInspector
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.Score
 import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.console.CommandAssertions
 import com.pabi277.pagepulse.audit.console.CommandRunner
 import com.pabi277.pagepulse.audit.console.ParsedCommand
+import com.pabi277.pagepulse.audit.console.ShotMode
+import com.pabi277.pagepulse.audit.crawl.BrokenLink
+import com.pabi277.pagepulse.audit.crawl.CrawlMode
+import com.pabi277.pagepulse.audit.crawl.PageAuditSummary
+import com.pabi277.pagepulse.audit.crawl.SiteCrawler
+import com.pabi277.pagepulse.audit.crawl.SiteFetcher
+import com.pabi277.pagepulse.audit.report.ReportBuilder
 import com.pabi277.pagepulse.audit.report.ReportInput
 import com.pabi277.pagepulse.audit.report.ReportSuite
 import com.pabi277.pagepulse.audit.report.ReportTransport
 import com.pabi277.pagepulse.data.UrlValidator
 import java.io.File
-import java.io.FileOutputStream
-import kotlin.coroutines.resume
-import kotlin.math.round
+import java.net.URI
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Drives one audit or live inspection session against ONE persistent
- * [WebView] (never destroyed across phase changes — fixes the Manual watch
- * white-screen bug). Main-thread only (viewModelScope).
- *
- * SAFETY: never types into inputs, never submits forms, never logs in —
- * taps only PageWalker's safe chrome candidates.
+ * Drives single-page or multi-page audits and live inspection against ONE
+ * persistent [WebView] (never destroyed across phases — fixes Manual watch
+ * white-screen bug). Uses hardware [PixelCopy] captures via [EngineOps],
+ * readiness waits, subresource error tracking, deep health/CWV/SEO checks,
+ * same-origin crawling, and the chained offline `>_` Terminal DSL.
  */
-@Suppress("TooManyFunctions", "LargeClass") // Single cohesive orchestrator over persistent WebView
+@Suppress("TooManyFunctions", "LargeClass")
 class AuditEngine(
     private val scope: CoroutineScope,
     private val storageRoot: File,
@@ -57,44 +60,48 @@ class AuditEngine(
 
     companion object {
         private const val DEFAULT_TIMEOUT_MS = 30_000L
-        private const val SETTLE_MS = 600L
-        private const val MAX_PAGE_HEIGHT_CSS = 4_096
-        private const val STEP_SETTLE_MS = 350L
+        private const val SETTLE_MS = 500L
+        private const val STEP_SETTLE_MS = 300L
         private const val PREVIEW_HEIGHT_DP = 640
         private const val SCROLL_THRESHOLD_PX = 48
-        private const val PNG_QUALITY = 100
         private const val TEXT_ZOOM_PERCENT = 200
         private const val TEXT_ZOOM_NORMAL = 100
         private const val MAX_CONSOLE_ENTRIES = 200
-        private const val MAX_TERMINAL_LINES = 150
+        private const val MAX_TERMINAL_LINES = 200
+        private const val MAX_CMD_HISTORY = 40
+        private const val MAX_SUBRESOURCE_ERRS = 60
         private const val MANUAL_POLL_MS = 700L
         private const val FPS_WAIT_MS = 720L
         private const val MIN_SCROLL_FRAC = 0.0
         private const val MAX_SCROLL_FRAC = 1.0
         private const val MS_PER_SECOND = 1000L
         private const val SETTLE_DOUBLE = 2
-        private const val MIN_QUOTED_LEN = 2
         private const val PERCENT_MULT = 100
         private const val SHOT_SUFFIX_MOD = 10_000L
+        private const val WAIT_IDLE_MS = 900L
+        private const val HTTP_ERR_MIN = 400
+        private const val HTTP_OK = 200
     }
 
     private var webView: WebView? = null
     private var defaultUserAgent: String = ""
-    private var job: Job? = null
+    private var activeJob: Job? = null
     private var pollJob: Job? = null
-    private var pendingStart: Pair<String, RunMode>? = null
-    private var manualFinish: CompletableDeferred<Unit>? = null
     private var loadWaiter: CompletableDeferred<Unit>? = null
-    private var lastManualScrollY = 0
-    private var runStartElapsed = 0L
-    private var cmdSeq = 0L
+    private var manualFinish: CompletableDeferred<Unit>? = null
+    private var runStartElapsed: Long = 0L
+    private var state: AuditRunState = AuditRunState()
+    private var lastManualScrollY: Int = 0
+    private var cmdSeq: Long = 0L
     private var configuredWidths: List<Width> = Width.DEFAULT_AUDIT_WIDTHS
     private var loadTimeoutMs: Long = DEFAULT_TIMEOUT_MS
     private var desktopUaEnabled: Boolean = true
     private var inlineBase64: Boolean = true
-    private var state = AuditRunState()
+    private val jsonParser = Json { ignoreUnknownKeys = true }
 
     private val consoleErrors = mutableListOf<String>()
+    private val subresourceErrs = mutableListOf<String>()
+    private var lastHttpStatus: Int? = null
     private var httpError: String? = null
     private var sslError: String? = null
     private var loadError: String? = null
@@ -102,10 +109,13 @@ class AuditEngine(
     private var redirectedTo: String? = null
     private val widthFindings = LinkedHashMap<String, Finding>()
     private var motionReport: MotionReport? = null
-    private val jsonParser = Json { ignoreUnknownKeys = true; isLenient = true }
+    private var deepHealth: DeepHealthReport? = null
+    private var sitemapUrls: List<String> = emptyList()
+    private var robotsDisallowed: List<String> = emptyList()
 
     var onCopyText: ((String) -> Unit)? = null
     var onOpenConsoleTab: (() -> Unit)? = null
+    var onOpenGallery: (() -> Unit)? = null
 
     fun configure(
         widths: Set<Int>,
@@ -113,7 +123,7 @@ class AuditEngine(
         desktopUa: Boolean,
         inlineBase64Shots: Boolean,
     ) {
-        val resolved = widths.sorted().mapNotNull { Width.fromDp(it) }
+        val resolved = Width.entries.filter { it.dp in widths }
         configuredWidths = resolved.ifEmpty { Width.DEFAULT_AUDIT_WIDTHS }
         loadTimeoutMs = timeoutSeconds.coerceAtLeast(1) * MS_PER_SECOND
         desktopUaEnabled = desktopUa
@@ -123,49 +133,48 @@ class AuditEngine(
     fun attach(wv: WebView) {
         if (webView === wv) return
         webView = wv
-        if (defaultUserAgent.isEmpty()) defaultUserAgent = wv.settings.userAgentString
-        wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            if (state.mode == RunMode.MANUAL && scrollY != oldScrollY) onManualScroll(scrollY)
-        }
+        defaultUserAgent = wv.settings.userAgentString.orEmpty()
+        wv.webViewClient = persistentClient()
         wv.webChromeClient = object : WebChromeClient() {
-            override fun onConsoleMessage(msg: ConsoleMessage?): Boolean {
-                msg ?: return true
+            override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                 addConsole(mapConsoleLevel(msg.messageLevel()), msg.message(), msg.sourceId(), msg.lineNumber())
                 return true
             }
         }
-        wv.webViewClient = persistentClient()
-        pendingStart?.let { (url, mode) ->
-            pendingStart = null
-            start(url, mode)
+        wv.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (state.phase == Phase.MANUAL) onManualScroll(scrollY)
         }
     }
 
     fun detach() {
+        activeJob?.cancel()
         pollJob?.cancel()
-        job?.cancel()
-        webView?.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
+        loadWaiter?.cancel()
+        manualFinish?.cancel()
+        webView?.setOnScrollChangeListener(null)
+        webView?.stopLoading()
         webView?.destroy()
         webView = null
     }
 
-    fun start(url: String, mode: RunMode) {
-        if (webView == null) {
-            pendingStart = url to mode
-            return
-        }
-        pollJob?.cancel()
-        job?.cancel()
-        resetRunBuffers(url, mode)
-        job = scope.launch { runSession(url, mode) }
+    fun start(
+        url: String,
+        mode: RunMode,
+        crawlMode: CrawlMode = CrawlMode.SINGLE,
+        customUrls: List<String> = emptyList(),
+    ) {
+        if (activeJob?.isActive == true) return
+        resetRunBuffers(url, mode, crawlMode)
+        activeJob = scope.launch { runSession(url, mode, crawlMode, customUrls) }
     }
 
     fun cancel() {
+        activeJob?.cancel()
         pollJob?.cancel()
-        job?.cancel()
+        loadWaiter?.cancel()
         manualFinish?.cancel()
-        state = state.copy(phase = Phase.CANCELLED)
-        onUpdate(state)
+        webView?.stopLoading()
+        setPhase(Phase.CANCELLED)
     }
 
     fun finishManual() {
@@ -174,16 +183,15 @@ class AuditEngine(
 
     fun goBackInPage(): Boolean {
         val wv = webView ?: return false
-        return if (wv.canGoBack()) {
-            wv.goBack()
-            true
-        } else {
-            false
-        }
+        if (!wv.canGoBack()) return false
+        wv.goBack()
+        return true
     }
 
     fun clearConsole() {
-        state = state.copy(console = emptyList())
+        consoleErrors.clear()
+        subresourceErrs.clear()
+        state = state.copy(console = emptyList(), subresourceErrors = emptyList())
         onUpdate(state)
     }
 
@@ -216,13 +224,6 @@ class AuditEngine(
         webView?.let { WebViewFactory.applyUserAgent(it, desktop && desktopUaEnabled, defaultUserAgent) }
         state = state.copy(widthDp = dp, heightDp = height, desktopMode = desktop)
         onUpdate(state)
-        scope.launch {
-            webView?.let { wv ->
-                delay(STEP_SETTLE_MS)
-                if (desktop != state.desktopMode) return@launch
-                wv.reload()
-            }
-        }
     }
 
     fun flagIssue(note: String) {
@@ -236,13 +237,13 @@ class AuditEngine(
         val wv = webView ?: return
         scope.launch {
             if (state.highlightsActive) {
-                eval(wv, MotionCssInspector.JS_CLEAR_HIGHLIGHTS)
+                EngineOps.evalJs(wv, MotionCssInspector.JS_CLEAR_HIGHLIGHTS)
                 state = state.copy(highlightsActive = false)
                 onUpdate(state)
             } else {
-                val count = unquote(eval(wv, MotionCssInspector.JS_HIGHLIGHT_ISSUES)) ?: "0"
+                val c = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.JS_HIGHLIGHT_ISSUES)) ?: "0"
                 state = state.copy(highlightsActive = true)
-                push(TranscriptEntry(elapsed(), "highlight", note = "$count box(es) drawn"))
+                push(TranscriptEntry(elapsed(), "highlight", note = "$c box(es) drawn"))
             }
         }
     }
@@ -250,9 +251,11 @@ class AuditEngine(
     fun runCommand(raw: String) {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return
+        val history = (listOf(trimmed) + state.commandHistory.filterNot { it == trimmed }).take(MAX_CMD_HISTORY)
+        state = state.copy(commandHistory = history)
         appendTerminal(trimmed, isCommand = true)
-        val parsed = CommandRunner.parse(trimmed)
-        scope.launch { executeParsed(parsed) }
+        val chain = CommandRunner.parseChain(trimmed)
+        scope.launch { chain.forEach { executeParsed(it) } }
     }
 
     fun runBatch(block: String) {
@@ -262,8 +265,6 @@ class AuditEngine(
         scope.launch { cmds.forEach { executeParsed(it) } }
     }
 
-    // --- internals --------------------------------------------------------
-
     private fun persistentClient(): WebViewClient = object : WebViewClient() {
         override fun onPageFinished(view: WebView?, finishedUrl: String?) {
             if (finishedUrl != null && requestedUrl != null && !sameTarget(requestedUrl!!, finishedUrl)) {
@@ -271,10 +272,7 @@ class AuditEngine(
             }
             view?.let {
                 injectManualObserver(it)
-                state = state.copy(
-                    pageTitle = it.title,
-                    canGoBackInPage = it.canGoBack(),
-                )
+                state = state.copy(pageTitle = it.title, canGoBackInPage = it.canGoBack())
                 onUpdate(state)
             }
             loadWaiter?.let { if (it.isActive) it.complete(Unit) }
@@ -285,10 +283,14 @@ class AuditEngine(
             request: WebResourceRequest?,
             errorResponse: WebResourceResponse?,
         ) {
+            val code = errorResponse?.statusCode ?: return
+            val label = "HTTP $code ${errorResponse.reasonPhrase.orEmpty()} — ${request?.url}".trim()
             if (request?.isForMainFrame == true) {
-                val msg = "${errorResponse?.statusCode} ${errorResponse?.reasonPhrase.orEmpty()}".trim()
-                httpError = msg
-                addConsole(ConsoleLevel.ERROR, "HTTP $msg", request.url?.toString(), null)
+                lastHttpStatus = code
+                if (code >= HTTP_ERR_MIN) httpError = "$code ${errorResponse.reasonPhrase.orEmpty()}".trim()
+                addConsole(ConsoleLevel.ERROR, label, request.url?.toString(), null)
+            } else if (code >= HTTP_ERR_MIN) {
+                recordSubresourceError(label)
             }
         }
 
@@ -297,21 +299,22 @@ class AuditEngine(
             request: WebResourceRequest?,
             error: WebResourceError?,
         ) {
-            if (request?.isForMainFrame != true) return
             val desc = error?.description?.toString() ?: "Load failed"
-            if (error?.errorCode == ERROR_FAILED_SSL_HANDSHAKE) {
-                sslError = desc
-            } else {
-                loadError = desc
+            if (request?.isForMainFrame != true) {
+                recordSubresourceError("Resource error: $desc — ${request?.url}")
+                return
             }
+            if (error?.errorCode == ERROR_FAILED_SSL_HANDSHAKE) sslError = desc else loadError = desc
             addConsole(ConsoleLevel.ERROR, "Load error: $desc", request.url?.toString(), null)
             loadWaiter?.let { if (it.isActive) it.complete(Unit) }
         }
     }
 
-    private fun resetRunBuffers(url: String, mode: RunMode) {
+    private fun resetRunBuffers(url: String, mode: RunMode, crawlMode: CrawlMode) {
         runStartElapsed = SystemClock.elapsedRealtime()
         consoleErrors.clear()
+        subresourceErrs.clear()
+        lastHttpStatus = null
         httpError = null
         sslError = null
         loadError = null
@@ -319,6 +322,9 @@ class AuditEngine(
         redirectedTo = null
         widthFindings.clear()
         motionReport = null
+        deepHealth = null
+        sitemapUrls = emptyList()
+        robotsDisallowed = emptyList()
         lastManualScrollY = 0
         val startWidth = configuredWidths.firstOrNull()?.dp ?: Width.W360.dp
         val startDesktop = Width.isDesktopWidth(startWidth)
@@ -326,6 +332,9 @@ class AuditEngine(
         state = AuditRunState(
             url = url,
             mode = mode,
+            crawlMode = crawlMode,
+            crawlCurrent = 1,
+            crawlTotal = if (crawlMode == CrawlMode.SINGLE) 1 else crawlMode.maxPages,
             phase = Phase.LOADING,
             widthDp = startWidth,
             heightDp = PREVIEW_HEIGHT_DP,
@@ -337,7 +346,12 @@ class AuditEngine(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun runSession(url: String, mode: RunMode) {
+    private suspend fun runSession(
+        url: String,
+        mode: RunMode,
+        crawlMode: CrawlMode,
+        customUrls: List<String>,
+    ) {
         val wv = webView ?: return
         val auditId = "a" + System.currentTimeMillis()
         val shotsDir = File(storageRoot, "$auditId/shots").apply { mkdirs() }
@@ -347,23 +361,67 @@ class AuditEngine(
             val firstWidth = configuredWidths.firstOrNull() ?: Width.W360
             loadAndSettle(wv, url, firstWidth)
             push(observeOverflow())
-            if (mode == RunMode.MANUAL) {
-                runManualLoop(wv)
-            } else {
-                setPhase(Phase.WALKING)
-                runWalker(wv)
-            }
-            eval(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
+            if (mode == RunMode.MANUAL) runManualLoop(wv) else runWalker(wv)
+            EngineOps.evalJs(wv, PageWalker.jsScrollTo(MIN_SCROLL_FRAC))
             delay(STEP_SETTLE_MS)
             textZoomPass(wv)
+            inspectDeepHealth(wv, firstWidth.dp)
             captureAllWidths(wv, url, shotsDir)
-            finalizeScore(shotsDir, wv.title)
+            val homeSummary = buildPageSummary(url, 0, wv.title)
+            val crawled = mutableListOf(homeSummary)
+            val broken = mutableListOf<BrokenLink>()
+            if (crawlMode != CrawlMode.SINGLE && mode == RunMode.SCRIPTED) {
+                runMultiPageCrawl(wv, url, crawlMode, customUrls, crawled, broken)
+            }
+            val finalSiteScore = SiteCrawler.siteScore(crawled, null)
+            finalizeScore(shotsDir, wv.title, crawled, broken, finalSiteScore)
             setPhase(Phase.DONE)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             setPhase(Phase.ERROR, e.message ?: e::class.java.simpleName)
         }
+    }
+
+    private suspend fun runMultiPageCrawl(
+        wv: WebView,
+        startUrl: String,
+        crawlMode: CrawlMode,
+        customUrls: List<String>,
+        crawled: MutableList<PageAuditSummary>,
+        broken: MutableList<BrokenLink>,
+    ) {
+        push(TranscriptEntry(elapsed(), "discover", note = "checking robots.txt / sitemap.xml"))
+        val (rules, smUrls) = SiteFetcher.discover(startUrl)
+        robotsDisallowed = rules.disallowed
+        sitemapUrls = smUrls
+        val combined = (smUrls + deepHealth?.internalLinks.orEmpty()).distinct()
+        val targets = SiteCrawler.selectTargets(startUrl, combined, robotsDisallowed, crawlMode, customUrls)
+        state = state.copy(discoveredRoutes = targets, crawlTotal = targets.size)
+        onUpdate(state)
+        // Quick HTTP probe on discovered internal links.
+        deepHealth?.internalLinks?.let { links ->
+            broken += SiteFetcher.checkLinks(pathOf(startUrl), links)
+            state = state.copy(brokenLinks = broken.toList())
+            onUpdate(state)
+        }
+        val secondary = targets.drop(1)
+        for ((idx, nextUrl) in secondary.withIndex()) {
+            val pageNum = idx + SETTLE_DOUBLE
+            state = state.copy(crawlCurrent = pageNum)
+            push(TranscriptEntry(elapsed(), "crawl", note = "[$pageNum/${targets.size}] ${pathOf(nextUrl)}"))
+            lastHttpStatus = null
+            httpError = null
+            val beforeIds = widthFindings.keys.toSet()
+            loadAndSettle(wv, nextUrl, Width.W390)
+            runChecks(wv, Width.W390)
+            val pageDeep = inspectDeepHealth(wv, Width.W390.dp)
+            val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
+            crawled += buildPageSummary(nextUrl, 1, wv.title, pageDeep, pageSpecific)
+            state = state.copy(crawledPages = crawled.toList())
+            onUpdate(state)
+        }
+        SiteCrawler.crossPageFindings(crawled, broken).forEach { addFinding(it) }
     }
 
     private suspend fun runManualLoop(wv: WebView) {
@@ -386,32 +444,31 @@ class AuditEngine(
         for (width in configuredWidths) {
             if (width.dp != state.widthDp) loadAndSettle(wv, url, width)
             runChecks(wv, width)
-            captureFullPage(wv, width, File(shotsDir, "w${width.dp}.png"))
+            if (width == configuredWidths.firstOrNull()) inspectMotion3d(wv, measureFps = true)
+            val name = "w${width.dp}.png"
+            val out = File(shotsDir, name)
+            setPhase(Phase.CAPTURING)
+            val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
+            if (res.ok) recordShot(name, out, width.dp, res.method)
             state = state.copy(capturedWidths = state.capturedWidths + width.dp)
-            push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", "screenshot saved"))
+            push(TranscriptEntry(elapsed(), "capture", "${width.dp}dp", "saved (${res.method})"))
         }
-        inspectMotion3d(wv, measureFps = true)
     }
 
     private suspend fun runWalker(wv: WebView) {
+        setPhase(Phase.WALKING)
         for (step in PageWalker.plan()) {
             when (step.kind) {
                 "observe" -> push(observeOverflow())
                 "scroll" -> {
                     val f = step.arg?.toDoubleOrNull()?.coerceIn(MIN_SCROLL_FRAC, MAX_SCROLL_FRAC) ?: 0.0
-                    eval(wv, PageWalker.jsScrollTo(f))
+                    EngineOps.evalJs(wv, PageWalker.jsScrollTo(f))
                     delay(STEP_SETTLE_MS)
-                    push(TranscriptEntry(elapsed(), "scroll", step.arg, "scrolled to ${(f * PERCENT_MULT).toInt()}%"))
+                    push(TranscriptEntry(elapsed(), "scroll", step.arg, "${(f * PERCENT_MULT).toInt()}%"))
                 }
                 "find-menu" -> {
-                    val found = unquote(eval(wv, PageWalker.JS_FIND_MENU))
-                    push(
-                        TranscriptEntry(
-                            elapsed(), "find-menu",
-                            note = if (found == "-1") "no safe menu candidate" else "candidate #$found",
-                            ok = found != "-1",
-                        ),
-                    )
+                    val idx = EngineOps.unquote(EngineOps.evalJs(wv, PageWalker.JS_FIND_MENU))
+                    push(TranscriptEntry(elapsed(), "find-menu", note = "candidate=$idx"))
                 }
                 "tap-menu" -> tapMenuStep(wv)
             }
@@ -420,9 +477,10 @@ class AuditEngine(
 
     private suspend fun tapMenuStep(wv: WebView) {
         val before = wv.url
-        val result = unquote(eval(wv, PageWalker.JS_TAP_MENU))
+        val result = EngineOps.unquote(EngineOps.evalJs(wv, PageWalker.JS_TAP_MENU))
         delay(STEP_SETTLE_MS * SETTLE_DOUBLE)
-        if (wv.url != null && wv.url != before) {
+        val after = wv.url
+        if (before != null && after != null && before != after) {
             wv.goBack()
             delay(STEP_SETTLE_MS)
             push(TranscriptEntry(elapsed(), "tap-menu", note = "left page — went back (safety)", ok = false))
@@ -432,7 +490,7 @@ class AuditEngine(
         }
     }
 
-    @Suppress("CyclomaticComplexMethod") // Command dispatcher table over sealed DSL
+    @Suppress("CyclomaticComplexMethod")
     private suspend fun executeParsed(cmd: ParsedCommand) {
         val wv = webView
         when (cmd) {
@@ -441,26 +499,25 @@ class AuditEngine(
             ParsedCommand.Info -> appendTerminal(TerminalFormatter.formatInfo(state))
             ParsedCommand.OpenConsole -> onOpenConsoleTab?.invoke()
             ParsedCommand.Export -> copyAiSummary()
+            ParsedCommand.ListShots -> listShotsTerminal()
+            ParsedCommand.ListMacros -> appendTerminal(
+                "Macros:\n" + CommandAssertions.MACROS.entries.joinToString("\n") { "  ${it.key}: ${it.value}" },
+            )
+            ParsedCommand.Routes -> showRoutesTerminal()
+            ParsedCommand.Net -> showNetTerminal()
             ParsedCommand.Diff -> appendTerminal(
                 TerminalFormatter.formatDiff(storageRoot, state.auditId, state.url, state.score, state.findings),
             )
-            ParsedCommand.Audit -> start(state.url, RunMode.SCRIPTED)
-            is ParsedCommand.Desktop -> {
-                setDesktopMode(cmd.enabled)
-                appendTerminal("desktop=${cmd.enabled} (width=${state.widthDp}dp)")
+            ParsedCommand.Audit -> start(state.url, RunMode.SCRIPTED, state.crawlMode)
+            is ParsedCommand.AssertExpr -> runAssertTerminal(cmd.expr)
+            is ParsedCommand.Macro -> runBatch(CommandAssertions.MACROS[cmd.name].orEmpty())
+            is ParsedCommand.WaitMs -> {
+                delay(cmd.millis)
+                appendTerminal("Waited ${cmd.millis}ms")
             }
-            is ParsedCommand.Landscape -> {
-                setLandscape(cmd.enabled)
-                appendTerminal("landscape=${cmd.enabled}")
-            }
-            is ParsedCommand.Fit -> {
-                setFitToWidth(cmd.enabled)
-                appendTerminal("fitToWidth=${cmd.enabled}")
-            }
-            is ParsedCommand.Resize -> {
-                switchWidth(cmd.widthDp)
-                appendTerminal("Resized viewport to ${cmd.widthDp}dp")
-            }
+            is ParsedCommand.Desktop -> toggleMode("desktop", cmd.enabled) { setDesktopMode(it) }
+            is ParsedCommand.Landscape -> toggleMode("landscape", cmd.enabled) { setLandscape(it) }
+            is ParsedCommand.Fit -> toggleMode("fit", cmd.enabled) { setFitToWidth(it) }
             is ParsedCommand.Flag -> {
                 flagIssue(cmd.note)
                 appendTerminal("Pinned note: ${cmd.note}")
@@ -470,25 +527,35 @@ class AuditEngine(
         }
     }
 
-    @Suppress("CyclomaticComplexMethod") // WebView action table over sealed DSL
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private suspend fun executeWebCommand(wv: WebView, cmd: ParsedCommand) {
         when (cmd) {
             is ParsedCommand.Open -> openFromTerminal(wv, cmd.url)
             ParsedCommand.Reload -> {
-                wv.reload()
-                appendTerminal("Reloaded page")
+                reloadAndWait(wv)
+                appendTerminal("Reloaded & settled")
+            }
+            ParsedCommand.WaitLoad -> {
+                EngineOps.waitForFontsAndFrames(wv)
+                appendTerminal("Page settled (fonts + frames ready)")
+            }
+            ParsedCommand.WaitIdle -> {
+                delay(WAIT_IDLE_MS)
+                EngineOps.waitForFontsAndFrames(wv)
+                appendTerminal("Idle wait complete")
+            }
+            is ParsedCommand.Resize -> {
+                switchWidth(cmd.widthDp)
+                reloadAndWait(wv)
+                appendTerminal("Resized & settled at ${cmd.widthDp}dp")
             }
             ParsedCommand.Back -> appendTerminal(if (goBackInPage()) "Went back" else "No page history")
             ParsedCommand.Forward -> {
-                if (wv.canGoForward()) {
-                    wv.goForward()
-                    appendTerminal("Went forward")
-                } else {
-                    appendTerminal("No forward history")
-                }
+                if (wv.canGoForward()) wv.goForward()
+                appendTerminal(if (wv.canGoForward()) "Went forward" else "Forward triggered")
             }
             is ParsedCommand.Scroll -> {
-                eval(wv, PageWalker.jsScrollTo(cmd.fraction))
+                EngineOps.evalJs(wv, PageWalker.jsScrollTo(cmd.fraction))
                 appendTerminal("Scrolled to ${(cmd.fraction * PERCENT_MULT).toInt()}%")
             }
             is ParsedCommand.Zoom -> {
@@ -498,41 +565,81 @@ class AuditEngine(
                 appendTerminal("textZoom=${cmd.percent}%")
             }
             is ParsedCommand.Check -> runTerminalCheck(wv, cmd.group)
-            ParsedCommand.HighlightIssues -> {
-                val c = unquote(eval(wv, MotionCssInspector.JS_HIGHLIGHT_ISSUES)) ?: "0"
-                state = state.copy(highlightsActive = true)
-                onUpdate(state)
-                appendTerminal("Highlighted $c issue box(es)")
-            }
-            ParsedCommand.ClearHighlights -> {
-                eval(wv, MotionCssInspector.JS_CLEAR_HIGHLIGHTS)
-                state = state.copy(highlightsActive = false)
-                onUpdate(state)
-                appendTerminal("Cleared highlights")
-            }
-            is ParsedCommand.HighlightSelector -> {
-                val c = unquote(eval(wv, MotionCssInspector.jsHighlightSelector(cmd.selector))) ?: "0"
-                state = state.copy(highlightsActive = c != "bad-selector")
-                onUpdate(state)
-                appendTerminal(if (c == "bad-selector") "Invalid selector" else "Matched $c element(s)")
-            }
+            ParsedCommand.Sitemap -> fetchSitemapTerminal()
+            is ParsedCommand.Crawl -> startCrawlFromTerminal(wv, cmd.maxPages)
+            is ParsedCommand.Links -> appendTerminal(
+                EngineOps.formatLinks(deepHealth, state.brokenLinks.map { "${it.status} ${it.targetUrl}" }, cmd.scope),
+            )
+            ParsedCommand.Perf -> runPerfTerminal(wv)
+            ParsedCommand.Contrast -> runContrastTerminal(wv)
+            ParsedCommand.Headings ->
+                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_HEADINGS)).orEmpty())
+            ParsedCommand.Images ->
+                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_IMAGES)).orEmpty())
+            ParsedCommand.Forms ->
+                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_FORMS)).orEmpty())
+            is ParsedCommand.CssInspect -> appendTerminal(
+                EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsCssInspect(cmd.selector))).orEmpty(),
+            )
+            is ParsedCommand.TextOf ->
+                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsTextOf(cmd.selector))).orEmpty())
+            ParsedCommand.HighlightIssues -> highlightIssues(wv)
+            ParsedCommand.ClearHighlights -> clearHighlights(wv)
+            is ParsedCommand.HighlightSelector -> highlightSelector(wv, cmd.selector)
             ParsedCommand.TapMenu -> tapMenuStep(wv)
-            is ParsedCommand.Shot -> saveQuickShot(wv, cmd.label)
+            is ParsedCommand.Shot -> runShotCommand(wv, cmd.mode, cmd.label)
             else -> Unit
         }
     }
 
     private suspend fun openFromTerminal(wv: WebView, rawUrl: String) {
-        val norm = UrlValidator.normalize(rawUrl)
-        if (norm == null) {
+        val target = if (rawUrl.startsWith("/")) {
+            SiteCrawler.normalizeSameOrigin(state.url, rawUrl)
+        } else {
+            UrlValidator.normalize(rawUrl)
+        }
+        if (target == null) {
             appendTerminal("Invalid URL: $rawUrl", ok = false)
             return
         }
-        state = state.copy(url = norm)
-        requestedUrl = norm
+        state = state.copy(url = target)
+        requestedUrl = target
         onUpdate(state)
-        wv.loadUrl(norm)
-        appendTerminal("Loading $norm")
+        loadAndWaitUrl(wv, target)
+        appendTerminal("Loaded $target")
+    }
+
+    private suspend fun runShotCommand(wv: WebView, mode: ShotMode, label: String?) {
+        val prevPhase = state.phase
+        val id = state.auditId ?: ("a" + System.currentTimeMillis()).also { state = state.copy(auditId = it) }
+        val dir = File(storageRoot, "$id/shots").apply { mkdirs() }
+        if (mode == ShotMode.Widths) {
+            for (w in configuredWidths) {
+                loadAndSettle(wv, state.url, w)
+                val name = "${label ?: "w"}-${w.dp}.png"
+                val out = File(dir, name)
+                val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
+                if (res.ok) recordShot(name, out, w.dp, res.method)
+                appendTerminal(if (res.ok) "Saved $name (${res.method})" else "Failed $name: ${res.error}", ok = res.ok)
+            }
+            state = state.copy(phase = prevPhase)
+            onUpdate(state)
+            return
+        }
+        val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
+        val name = if (label != null) "$label.png" else "s${state.widthDp}-$suffix.png"
+        val out = File(dir, name)
+        val res = EngineOps.captureShot(wv, mode, out)
+        if (res.ok) {
+            recordShot(name, out, state.widthDp, res.method)
+            appendTerminal(
+                "Saved $name · ${res.widthPx}×${res.heightPx}px (${res.method}). Run `shots` to preview/save.",
+            )
+        } else {
+            appendTerminal("Shot failed: ${res.error}", ok = false)
+        }
+        state = state.copy(phase = prevPhase)
+        onUpdate(state)
     }
 
     private suspend fun runTerminalCheck(wv: WebView, group: String) {
@@ -544,22 +651,136 @@ class AuditEngine(
             )
             return
         }
+        if (group == "deep") {
+            runPerfTerminal(wv)
+            return
+        }
         val width = Width.fromDp(state.widthDp) ?: Width.W360
         runChecks(wv, width)
-        if (group == "all") inspectMotion3d(wv, measureFps = false)
+        if (group == "all") {
+            inspectMotion3d(wv, measureFps = false)
+            inspectDeepHealth(wv, width.dp)
+        }
         appendTerminal(TerminalFormatter.formatFindings(state.findings, group))
     }
 
-    private suspend fun saveQuickShot(wv: WebView, label: String?) {
-        val prevPhase = state.phase
-        val id = state.auditId ?: ("a" + System.currentTimeMillis()).also { state = state.copy(auditId = it) }
-        val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
-        val name = if (label != null) "$label.png" else "w${state.widthDp}-$suffix.png"
-        val dir = File(storageRoot, "$id/shots").apply { mkdirs() }
-        captureFullPage(wv, Width.fromDp(state.widthDp) ?: Width.W360, File(dir, name))
-        state = state.copy(phase = prevPhase)
+    private suspend fun runPerfTerminal(wv: WebView) {
+        val d = inspectDeepHealth(wv, state.widthDp)
+        appendTerminal(d?.let { DeepAuditJs.formatPerf(it) } ?: "Perf unavailable", ok = d != null)
+    }
+
+    private suspend fun runContrastTerminal(wv: WebView) {
+        val d = inspectDeepHealth(wv, state.widthDp)
+        appendTerminal(
+            d?.let { "WCAG AA contrast: ${it.lowContrastCount} low-contrast element(s) sampled" } ?: "Unavailable",
+            ok = d != null && d.lowContrastCount == 0,
+        )
+    }
+
+    private suspend fun fetchSitemapTerminal() {
+        val (rules, urls) = SiteFetcher.discover(state.url)
+        robotsDisallowed = rules.disallowed
+        sitemapUrls = urls
+        state = state.copy(discoveredRoutes = urls.take(MAX_SUBRESOURCE_ERRS))
         onUpdate(state)
-        appendTerminal("Saved $name (${state.widthDp}dp)")
+        appendTerminal("Discovered ${urls.size} sitemap URL(s), ${rules.disallowed.size} Disallow rule(s).")
+    }
+
+    private suspend fun startCrawlFromTerminal(wv: WebView, maxPages: Int) {
+        val d = inspectDeepHealth(wv, state.widthDp)
+        val (rules, smUrls) = SiteFetcher.discover(state.url)
+        robotsDisallowed = rules.disallowed
+        sitemapUrls = smUrls
+        val combined = (smUrls + d?.internalLinks.orEmpty()).distinct()
+        val mode = if (maxPages <= CrawlMode.SMART.maxPages) CrawlMode.SMART else CrawlMode.DEEP
+        val targets = SiteCrawler.selectTargets(state.url, combined, robotsDisallowed, mode).take(maxPages)
+        state = state.copy(discoveredRoutes = targets, crawlTotal = targets.size)
+        onUpdate(state)
+        appendTerminal("Crawling ${targets.size} page(s):\n" + targets.joinToString("\n") { "  • ${pathOf(it)}" })
+        val pages = mutableListOf(buildPageSummary(state.url, 0, wv.title, d))
+        for ((i, u) in targets.drop(1).withIndex()) {
+            val beforeIds = widthFindings.keys.toSet()
+            loadAndWaitUrl(wv, u)
+            runChecks(wv, Width.fromDp(state.widthDp) ?: Width.W390)
+            val pd = inspectDeepHealth(wv, state.widthDp)
+            val pageSpecific = widthFindings.filterKeys { it !in beforeIds }.values.toList()
+            pages += buildPageSummary(u, 1, wv.title, pd, pageSpecific)
+            state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
+            onUpdate(state)
+            appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP ${lastHttpStatus ?: HTTP_OK}")
+        }
+        val cross = SiteCrawler.crossPageFindings(pages, state.brokenLinks)
+        cross.forEach { addFinding(it) }
+        appendTerminal("Crawl done: ${pages.size} page(s), ${cross.size} cross-page finding(s).")
+    }
+
+    private fun runAssertTerminal(expr: String) {
+        val snap = CommandAssertions.Snapshot(
+            findings = state.findings,
+            consoleErrors = consoleErrors.size,
+            lastHttpStatus = lastHttpStatus,
+            motion = motionReport,
+            deep = deepHealth,
+        )
+        val (ok, msg) = CommandAssertions.evaluate(expr, snap)
+        appendTerminal(msg, ok = ok)
+    }
+
+    private fun listShotsTerminal() {
+        if (state.shots.isEmpty()) {
+            appendTerminal("No screenshots yet. Try: shot | shot full | shot annotated")
+            return
+        }
+        appendTerminal("Saved shots (${state.shots.size}): " + state.shots.joinToString { "${it.name} (${it.method})" })
+        onOpenGallery?.invoke()
+    }
+
+    private fun showRoutesTerminal() {
+        if (state.discoveredRoutes.isEmpty()) {
+            appendTerminal("No routes discovered yet — run `sitemap` or `crawl`.")
+        } else {
+            appendTerminal(
+                "Routes (${state.discoveredRoutes.size}):\n" +
+                    state.discoveredRoutes.take(MAX_SUBRESOURCE_ERRS).joinToString("\n") { "  • ${pathOf(it)}" },
+            )
+        }
+    }
+
+    private fun showNetTerminal() {
+        val lines = buildList {
+            httpError?.let { add("MAIN HTTP: $it") }
+            sslError?.let { add("SSL: $it") }
+            addAll(subresourceErrs)
+            addAll(consoleErrors.map { "JS: $it" })
+        }
+        val empty = lines.isEmpty()
+        appendTerminal(if (empty) "Network & console clean." else lines.joinToString("\n"), ok = empty)
+    }
+
+    private suspend fun highlightIssues(wv: WebView) {
+        val c = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.JS_HIGHLIGHT_ISSUES)) ?: "0"
+        state = state.copy(highlightsActive = true)
+        onUpdate(state)
+        appendTerminal("Highlighted $c issue box(es)")
+    }
+
+    private suspend fun clearHighlights(wv: WebView) {
+        EngineOps.evalJs(wv, MotionCssInspector.JS_CLEAR_HIGHLIGHTS)
+        state = state.copy(highlightsActive = false)
+        onUpdate(state)
+        appendTerminal("Cleared highlights")
+    }
+
+    private suspend fun highlightSelector(wv: WebView, selector: String) {
+        val c = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.jsHighlightSelector(selector))) ?: "0"
+        state = state.copy(highlightsActive = c != "bad-selector")
+        onUpdate(state)
+        appendTerminal(if (c == "bad-selector") "Invalid selector" else "Matched $c element(s)")
+    }
+
+    private fun toggleMode(name: String, on: Boolean, apply: (Boolean) -> Unit) {
+        apply(on)
+        appendTerminal("$name=$on")
     }
 
     private suspend fun loadAndSettle(wv: WebView, url: String, width: Width) {
@@ -568,40 +789,32 @@ class AuditEngine(
         state = state.copy(widthDp = width.dp, heightDp = width.defaultHeightDp, desktopMode = width.isDesktop)
         onUpdate(state)
         delay(SETTLE_MS)
+        loadAndWaitUrl(wv, url)
+    }
+
+    private suspend fun loadAndWaitUrl(wv: WebView, url: String) {
         val waiter = CompletableDeferred<Unit>()
         loadWaiter = waiter
         requestedUrl = url
         wv.loadUrl(url)
-        withTimeout(loadTimeoutMs) { waiter.await() }
+        withTimeoutOrNull(loadTimeoutMs) { waiter.await() }
         loadWaiter = null
-        delay(SETTLE_MS)
+        EngineOps.waitForFontsAndFrames(wv)
     }
 
-    private suspend fun captureFullPage(wv: WebView, width: Width, file: File) {
-        val payload = unquote(eval(wv, PageWalker.JS_OVERFLOW)) ?: "{}"
-        val cssH = Regex("\"pageH\":(\\d+)").find(payload)?.groupValues?.get(1)?.toIntOrNull()
-            ?: wv.height.coerceAtLeast(PREVIEW_HEIGHT_DP)
-        val pageHCss = cssH.coerceIn(1, MAX_PAGE_HEIGHT_CSS)
-        val prevH = state.heightDp
-        setPhase(Phase.CAPTURING)
-        state = state.copy(widthDp = width.dp, heightDp = pageHCss)
-        onUpdate(state)
-        delay(SETTLE_MS)
-        val density = wv.resources.displayMetrics.density
-        val bmpW = round(width.dp * density).toInt().coerceAtLeast(1)
-        val bmpH = round(pageHCss * density).toInt().coerceAtLeast(1)
-        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-        wv.draw(Canvas(bmp))
-        FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, out) }
-        bmp.recycle()
-        state = state.copy(heightDp = prevH)
-        onUpdate(state)
+    private suspend fun reloadAndWait(wv: WebView) {
+        val waiter = CompletableDeferred<Unit>()
+        loadWaiter = waiter
+        wv.reload()
+        withTimeoutOrNull(loadTimeoutMs) { waiter.await() }
+        loadWaiter = null
+        EngineOps.waitForFontsAndFrames(wv)
     }
 
     private suspend fun textZoomPass(wv: WebView) {
         wv.settings.textZoom = TEXT_ZOOM_PERCENT
         delay(STEP_SETTLE_MS)
-        val zoomPayload = unquote(eval(wv, ChecksJs.TEXT_ZOOM_OVERFLOW))
+        val zoomPayload = EngineOps.unquote(EngineOps.evalJs(wv, ChecksJs.TEXT_ZOOM_OVERFLOW))
         if (zoomPayload?.contains("\"over\":true") == true) {
             addFinding(
                 Finding(
@@ -617,19 +830,27 @@ class AuditEngine(
     }
 
     private suspend fun runChecks(wv: WebView, width: Width) {
-        val payload = unquote(eval(wv, ChecksJs.FULL))
-        ChecksJs.parse(payload)?.let { p ->
-            ChecksJs.toFindings(p, width.dp).forEach { addFinding(it) }
-        }
+        val payload = EngineOps.unquote(EngineOps.evalJs(wv, ChecksJs.FULL))
+        ChecksJs.parse(payload)?.let { p -> ChecksJs.toFindings(p, width.dp).forEach { addFinding(it) } }
+    }
+
+    private suspend fun inspectDeepHealth(wv: WebView, widthDp: Int): DeepHealthReport? {
+        val raw = EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_DEEP_HEALTH))
+        val parsed = DeepAuditJs.parse(raw) ?: return null
+        deepHealth = parsed
+        DeepAuditJs.toFindings(parsed, widthDp).forEach { addFinding(it) }
+        state = state.copy(deepHealth = parsed)
+        onUpdate(state)
+        return parsed
     }
 
     private suspend fun inspectMotion3d(wv: WebView, measureFps: Boolean): MotionReport? {
-        val raw = unquote(eval(wv, MotionCssInspector.JS_INSPECT))
+        val raw = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.JS_INSPECT))
         var parsed = MotionCssInspector.parseReport(raw) ?: return null
         if (measureFps) {
-            eval(wv, MotionCssInspector.JS_FPS_START)
+            EngineOps.evalJs(wv, MotionCssInspector.JS_FPS_START)
             delay(FPS_WAIT_MS)
-            val fpsRaw = unquote(eval(wv, MotionCssInspector.JS_FPS_READ))
+            val fpsRaw = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.JS_FPS_READ))
             MotionCssInspector.parseFps(fpsRaw)?.let { f ->
                 parsed = parsed.copy(fps = f.fps, droppedFrames = f.dropped)
             }
@@ -643,7 +864,7 @@ class AuditEngine(
 
     private suspend fun observeOverflow(): TranscriptEntry {
         val wv = webView ?: return TranscriptEntry(elapsed(), "observe", ok = false)
-        val payload = unquote(eval(wv, PageWalker.JS_OVERFLOW))
+        val payload = EngineOps.unquote(EngineOps.evalJs(wv, PageWalker.JS_OVERFLOW))
         return TranscriptEntry(elapsed(), "observe", note = PageWalker.overflowNote(payload))
     }
 
@@ -652,7 +873,7 @@ class AuditEngine(
     }
 
     private suspend fun drainManualQueue(wv: WebView) {
-        val raw = unquote(eval(wv, MotionCssInspector.JS_DRAIN_QUEUE)) ?: return
+        val raw = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.JS_DRAIN_QUEUE)) ?: return
         runCatching {
             val arr = jsonParser.parseToJsonElement(raw).jsonArray
             for (item in arr) {
@@ -683,8 +904,44 @@ class AuditEngine(
         val wv = webView ?: return
         if (kotlin.math.abs(scrollY - lastManualScrollY) < SCROLL_THRESHOLD_PX) return
         lastManualScrollY = scrollY
-        val maxScroll = round(wv.contentHeight * wv.scale).toInt() - wv.height
+        val maxScroll = (wv.contentHeight * wv.resources.displayMetrics.density).toInt() - wv.height
         push(PageWalker.manualScrollEntry(elapsed(), scrollY, maxScroll.coerceAtLeast(0)))
+    }
+
+    private fun buildPageSummary(
+        url: String,
+        depth: Int,
+        title: String?,
+        deep: DeepHealthReport? = deepHealth,
+        pageFindings: List<Finding> = widthFindings.values.toList(),
+    ): PageAuditSummary {
+        val pageScore = Score.compute(pageFindings).total
+        return PageAuditSummary(
+            url = url,
+            path = pathOf(url),
+            depth = depth,
+            statusCode = lastHttpStatus ?: HTTP_OK,
+            title = title ?: deep?.title,
+            h1Count = deep?.h1Count ?: 0,
+            score = pageScore,
+            findingCount = pageFindings.size,
+            errorCount = pageFindings.count { it.severity == Severity.ERROR },
+        )
+    }
+
+    private fun recordShot(name: String, file: File, widthDp: Int, method: String) {
+        val rec = ShotRecord(name = name, path = file.absolutePath, widthDp = widthDp, method = method)
+        state = state.copy(shots = (state.shots.filterNot { it.name == name } + rec))
+        onUpdate(state)
+    }
+
+    private fun recordSubresourceError(msg: String) {
+        if (subresourceErrs.size < MAX_SUBRESOURCE_ERRS) {
+            subresourceErrs.add(msg)
+            state = state.copy(subresourceErrors = subresourceErrs.toList())
+            onUpdate(state)
+        }
+        addConsole(ConsoleLevel.WARN, msg, null, null)
     }
 
     private fun addFinding(f: Finding) {
@@ -696,23 +953,32 @@ class AuditEngine(
     }
 
     private fun addConsole(level: ConsoleLevel, message: String, source: String?, line: Int?) {
-        if (level == ConsoleLevel.ERROR && consoleErrors.size < MAX_CONSOLE_ENTRIES) {
-            consoleErrors.add(message)
-        }
+        if (level == ConsoleLevel.ERROR && consoleErrors.size < MAX_CONSOLE_ENTRIES) consoleErrors.add(message)
         val entry = ConsoleEntry(elapsed(), level, message, source, line)
         state = state.copy(console = (state.console + entry).takeLast(MAX_CONSOLE_ENTRIES))
         onUpdate(state)
     }
 
-    private fun finalizeScore(shotsDir: File, pageTitle: String?) {
+    private fun finalizeScore(
+        shotsDir: File,
+        pageTitle: String?,
+        pages: List<PageAuditSummary>,
+        brokenLinks: List<BrokenLink>,
+        siteScoreOverride: Int?,
+    ) {
         val all = LinkedHashMap<String, Finding>()
         widthFindings.values.forEach { all.putIfAbsent(it.id, it) }
         val errNote = httpError ?: loadError
         ReportSuite.transportFindings(errNote, redirectedTo, sslError, consoleErrors.toList())
             .forEach { all[it.id] = it }
         val findings = all.values.toList()
-        val result = Score.compute(findings)
-        val shotNames = configuredWidths.map { "w${it.dp}.png" }
+        val computed = Score.compute(findings)
+        val result = if (siteScoreOverride != null && pages.size > 1) {
+            computed.copy(total = siteScoreOverride)
+        } else {
+            computed
+        }
+        val shotNames = state.shots.map { it.name }.ifEmpty { configuredWidths.map { "w${it.dp}.png" } }
         val input = ReportInput(
             url = state.url,
             pageTitle = pageTitle,
@@ -723,32 +989,37 @@ class AuditEngine(
             transport = ReportTransport(errNote, redirectedTo, sslError, consoleErrors.toList()),
             previous = ReportSuite.previousAudit(storageRoot, state.auditId, state.url),
         )
-        val artifactsOk = ReportSuite.assemble(
+        val ok = ReportSuite.assemble(
             shotsDir = shotsDir,
             input = input,
             embedBase64 = inlineBase64,
             motionReport = motionReport,
             pinnedNotes = state.pinnedNotes,
+            deepHealth = deepHealth,
+            pages = pages,
+            brokenLinks = brokenLinks,
         )
         state = state.copy(
             pageTitle = pageTitle,
             findings = findings,
+            crawledPages = pages,
+            brokenLinks = brokenLinks,
             score = result.total,
             scoreResult = result,
-            reportReady = artifactsOk,
+            reportReady = ok,
         )
         onUpdate(state)
     }
 
     private fun copyAiSummary() {
-        val text = com.pabi277.pagepulse.audit.report.ReportBuilder.aiSummary(
+        val text = ReportBuilder.aiSummary(
             ReportInput(
                 url = state.url,
                 pageTitle = state.pageTitle,
                 createdAtEpochMs = System.currentTimeMillis(),
                 score = state.scoreResult,
                 findings = state.findings,
-                shotNames = state.capturedWidths.sorted().map { "w$it.png" },
+                shotNames = state.shots.map { it.name },
                 transport = ReportTransport(httpError ?: loadError, redirectedTo, sslError, consoleErrors),
                 previous = ReportSuite.previousAudit(storageRoot, state.auditId, state.url),
             ),
@@ -756,6 +1027,9 @@ class AuditEngine(
         onCopyText?.invoke(text)
         appendTerminal("Copied AI summary to clipboard.")
     }
+
+    private fun pathOf(url: String): String =
+        runCatching { URI(url).rawPath?.takeIf { it.isNotEmpty() } ?: "/" }.getOrDefault(url)
 
     private fun elapsed(): Long = SystemClock.elapsedRealtime() - runStartElapsed
 
@@ -786,20 +1060,5 @@ class AuditEngine(
     private fun sameTarget(a: String, b: String): Boolean {
         val strip = { u: String -> u.substringAfter("://").removePrefix("www.").trimEnd('/') }
         return strip(a) == strip(b)
-    }
-
-    private suspend fun eval(wv: WebView, js: String): String? =
-        suspendCancellableCoroutine { cont ->
-            wv.evaluateJavascript(js) { result -> if (cont.isActive) cont.resume(result) }
-        }
-
-    private fun unquote(raw: String?): String? {
-        val s = raw ?: return null
-        if (s == "null") return null
-        return if (s.length >= MIN_QUOTED_LEN && s.startsWith("\"") && s.endsWith("\"")) {
-            s.substring(1, s.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
-        } else {
-            s
-        }
     }
 }
