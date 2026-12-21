@@ -104,6 +104,7 @@ fun ReportViewerScreen(
     onShareZip: () -> Unit,
     onCopyText: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onSaveZip: (String?) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val meta = remember(auditId) { ReportSuite.loadMeta(storageRoot, auditId) }
@@ -145,7 +146,8 @@ fun ReportViewerScreen(
                     Text("Saved report metadata unavailable for this older run.")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onOpenHtml) { Text("Open HTML") }
-                        Button(onClick = onShareZip) { Text("Share ZIP") }
+                        OutlinedButton(onClick = { onSaveZip(null) }) { Text("Save ZIP") }
+                        Button(onClick = onShareZip) { Text("Share") }
                     }
                 }
             }
@@ -155,6 +157,7 @@ fun ReportViewerScreen(
                 storageRoot = storageRoot,
                 shotsDir = shotsDir,
                 onOpenHtml = onOpenHtml,
+                onSaveZip = { onSaveZip(UrlValidator.hostOf(meta.url)) },
                 onShareZip = onShareZip,
                 onCopyText = onCopyText,
                 modifier = Modifier.padding(innerPadding),
@@ -170,6 +173,7 @@ private fun ReportBody(
     storageRoot: File,
     shotsDir: File,
     onOpenHtml: () -> Unit,
+    onSaveZip: () -> Unit,
     onShareZip: () -> Unit,
     onCopyText: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -208,8 +212,8 @@ private fun ReportBody(
             item { NotesCard(meta.pinnedNotes) }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+            ReportActionsBlock(
+                onCopyAi = {
                     val summary = ReportBuilder.aiSummary(
                         input = ReportInput(
                             url = meta.url,
@@ -226,10 +230,11 @@ private fun ReportBody(
                         runMode = meta.runMode,
                     )
                     onCopyText(summary)
-                }, modifier = Modifier.weight(1f)) { Text("Copy AI") }
-                OutlinedButton(onClick = onOpenHtml, modifier = Modifier.weight(1f)) { Text("Open HTML") }
-                Button(onClick = onShareZip, modifier = Modifier.weight(1f)) { Text("Share") }
-            }
+                },
+                onOpenHtml = onOpenHtml,
+                onSaveZip = onSaveZip,
+                onShareZip = onShareZip,
+            )
         }
         item {
             Text(
@@ -554,6 +559,25 @@ private fun ShotPreviewDialog(shotsDir: File, name: String, onDismiss: () -> Uni
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Close") }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReportActionsBlock(
+    onCopyAi: () -> Unit,
+    onOpenHtml: () -> Unit,
+    onSaveZip: () -> Unit,
+    onShareZip: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onCopyAi, modifier = Modifier.weight(1f)) { Text("Copy AI") }
+            OutlinedButton(onClick = onOpenHtml, modifier = Modifier.weight(1f)) { Text("Open HTML") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onSaveZip, modifier = Modifier.weight(1f)) { Text("Save ZIP") }
+            Button(onClick = onShareZip, modifier = Modifier.weight(1f)) { Text("Share ZIP") }
         }
     }
 }

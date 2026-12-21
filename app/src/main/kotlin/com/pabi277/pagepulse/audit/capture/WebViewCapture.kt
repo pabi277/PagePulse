@@ -136,7 +136,7 @@ object WebViewCapture {
             stitchFullPage(wv, outFile, metrics, bandCount, maxScrollY)
         } finally {
             evalVoid(wv, JS_RESTORE_FIXED)
-            evalVoid(wv, "window.scrollTo(0, ${metrics.scrollY});")
+            evalVoid(wv, jsScrollInstant(metrics.scrollY))
         }
     }
 
@@ -147,7 +147,7 @@ object WebViewCapture {
         bandCount: Int,
         maxScrollY: Int,
     ): CaptureResult {
-        evalVoid(wv, "window.scrollTo(0, 0);")
+        evalVoid(wv, jsScrollInstant(0))
         evalVoid(wv, jsHideFixed(bottomOnly = true))
         delay(SCROLL_SETTLE_MS)
         awaitVisualReady(wv)
@@ -187,7 +187,7 @@ object WebViewCapture {
         var reachedEnd = false
         while (i < bandCount && destTop < ctx.targetTotalPxH && !reachedEnd) {
             val targetY = (i * ctx.innerH).coerceAtMost(ctx.maxScrollY)
-            evalVoid(wv, "window.scrollTo(0, $targetY);")
+            evalVoid(wv, jsScrollInstant(targetY))
             delay(SCROLL_SETTLE_MS)
             awaitVisualReady(wv)
             val actualY = readScrollY(wv)
@@ -374,22 +374,31 @@ object WebViewCapture {
         }
     }
 
+    private fun jsScrollInstant(y: Int): String =
+        "try{window.scrollTo({top:$y,behavior:'instant'});}catch(e){window.scrollTo(0,$y);}"
+
     private fun jsHideFixed(bottomOnly: Boolean): String = """
         (function(){
           var bottomOnly = $bottomOnly;
           var vh = window.innerHeight || $FALLBACK_VIEW_H;
-          var all = document.querySelectorAll('*');
-          for (var i = 0; i < all.length && i < 1500; i++) {
-            var el = all[i];
+          function maybeHide(el) {
+            if (!el || el.nodeType !== 1) return;
             var cs = window.getComputedStyle(el);
-            if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+            if (cs.position !== 'fixed' && cs.position !== 'sticky') return;
             var r = el.getBoundingClientRect();
-            if (bottomOnly && (cs.position !== 'fixed' || r.top < vh / 2)) continue;
+            if (bottomOnly && (cs.position !== 'fixed' || r.top < vh / 2)) return;
             if (!el.hasAttribute('data-pp-prev-vis')) {
               el.setAttribute('data-pp-prev-vis', el.style.visibility || '');
             }
             el.style.visibility = 'hidden';
           }
+          var fast = document.querySelectorAll(
+            'header,nav,footer,aside,[role="navigation"],[role="banner"],' +
+            '[class*="nav"],[class*="sticky"],[class*="fixed"],[class*="fab"],[class*="bar"]'
+          );
+          for (var f = 0; f < fast.length; f++) maybeHide(fast[f]);
+          var all = document.body ? document.body.getElementsByTagName('*') : [];
+          for (var i = 0; i < all.length && i < 20000; i++) maybeHide(all[i]);
         })();
     """.trimIndent()
 

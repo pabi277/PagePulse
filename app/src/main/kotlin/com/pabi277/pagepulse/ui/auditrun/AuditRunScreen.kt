@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,6 +90,7 @@ fun AuditRunScreen(
     onFinishManual: () -> Unit,
     onWebViewReady: (WebView) -> Unit,
     onOpenReport: () -> Unit = {},
+    onSaveReport: () -> Unit = {},
     onShareReport: () -> Unit = {},
     onSwitchWidth: (Int) -> Unit = {},
     onToggleDesktop: (Boolean) -> Unit = {},
@@ -159,6 +161,7 @@ fun AuditRunScreen(
                     scope.launch { sheetState.expand() }
                 },
                 onOpenReport = onOpenReport,
+                onSaveReport = onSaveReport,
                 onShareReport = onShareReport,
                 onFinishManual = onFinishManual,
                 onRunCommand = onRunCommand,
@@ -195,6 +198,7 @@ private fun SheetContainer(
     onTabSelected: (SheetTab) -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenReport: () -> Unit,
+    onSaveReport: () -> Unit,
     onShareReport: () -> Unit,
     onFinishManual: () -> Unit,
     onRunCommand: (String) -> Unit,
@@ -211,6 +215,7 @@ private fun SheetContainer(
         state = state,
         onOpenTerminal = onOpenTerminal,
         onOpenReport = onOpenReport,
+        onSaveReport = onSaveReport,
         onShareReport = onShareReport,
         onFinishManual = onFinishManual,
     )
@@ -424,15 +429,30 @@ private fun PeekSummaryBar(
     state: AuditRunState,
     onOpenTerminal: () -> Unit,
     onOpenReport: () -> Unit,
+    onSaveReport: () -> Unit,
     onShareReport: () -> Unit,
     onFinishManual: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp)) {
         PeekHeaderRow(state = state, onOpenTerminal = onOpenTerminal, onFinishManual = onFinishManual)
         if (state.phase == Phase.DONE && state.reportReady) {
-            Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenReport, modifier = Modifier.weight(1f)) { Text("Open report") }
-                Button(onClick = onShareReport, modifier = Modifier.weight(1f)) { Text("Share report") }
+            val compactPad = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+            Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = onOpenReport,
+                    contentPadding = compactPad,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Open", maxLines = 1) }
+                OutlinedButton(
+                    onClick = onSaveReport,
+                    contentPadding = compactPad,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Save ZIP", maxLines = 1) }
+                Button(
+                    onClick = onShareReport,
+                    contentPadding = compactPad,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Share", maxLines = 1) }
             }
         } else {
             Spacer(Modifier.height(4.dp))

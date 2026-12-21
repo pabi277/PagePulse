@@ -60,4 +60,15 @@ class ShareUtilsTest {
         assertEquals("com.pabi277.pagepulse.fileprovider", view.data!!.authority)
         assertTrue(view.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     }
+
+    @Test
+    fun `download filename sanitizes host and missing zip returns null`() {
+        val context = RuntimeEnvironment.getApplication()
+        assertEquals(
+            "PagePulse-pabi277.github.io-849164.zip",
+            ShareUtils.downloadFileName("pabi277.github.io", "a1797849164"),
+        )
+        assertEquals("PagePulse-audit-report.zip", ShareUtils.downloadFileName(null, "___"))
+        org.junit.Assert.assertNull(ShareUtils.saveAuditZipToDownloads(context, "missing-audit", "example.com"))
+    }
 }

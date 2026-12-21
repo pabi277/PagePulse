@@ -8,6 +8,8 @@ import android.content.pm.ActivityInfo
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -38,6 +40,7 @@ import com.pabi277.pagepulse.audit.RunMode
 import com.pabi277.pagepulse.audit.crawl.CrawlMode
 import com.pabi277.pagepulse.data.AppSettings
 import com.pabi277.pagepulse.data.AuditIndex
+import com.pabi277.pagepulse.data.UrlValidator
 import com.pabi277.pagepulse.data.SettingsStore
 import com.pabi277.pagepulse.reaudit.ScheduleStore
 import com.pabi277.pagepulse.ui.auditrun.AuditRunScreen
@@ -147,6 +150,33 @@ private fun DoubleBackExitGuard(enabled: Boolean, context: Context) {
 }
 
 @Composable
+private fun rememberSaveZipAction(context: Context, auditsRoot: File): (String, String?) -> Unit {
+    var pendingSaveAuditId by remember { mutableStateOf<String?>(null) }
+    val saveZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val id = pendingSaveAuditId
+        pendingSaveAuditId = null
+        if (uri != null && id != null) {
+            val ok = ShareUtils.copyZipToUri(context, id, uri)
+            val msg = if (ok) "Report ZIP saved" else "Could not save report ZIP"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+    return { id, host ->
+        val savedName = ShareUtils.saveAuditZipToDownloads(context, id, host)
+        if (savedName != null) {
+            Toast.makeText(context, "Saved to Downloads: $savedName", Toast.LENGTH_LONG).show()
+        } else if (File(auditsRoot, "$id/report.zip").exists()) {
+            pendingSaveAuditId = id
+            saveZipLauncher.launch(ShareUtils.downloadFileName(host, id))
+        } else {
+            Toast.makeText(context, "Report ZIP not ready yet", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+@Composable
 @Suppress("LongParameterList")
 private fun ScreenRouter(
     screen: Screen,
@@ -165,6 +195,7 @@ private fun ScreenRouter(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val onSaveZip = rememberSaveZipAction(context, auditsRoot)
     AnimatedContent(
         targetState = screen,
         transitionSpec = ScreenTransition,
@@ -190,6 +221,7 @@ private fun ScreenRouter(
                 runSeq = auditRunSeq,
                 onExit = { onNavigate(Screen.Home) },
                 onOpenInAppReport = { id -> onNavigate(Screen.Report(id)) },
+                onSaveZip = onSaveZip,
                 modifier = modifier,
             )
             is Screen.Report -> ReportViewerScreen(
@@ -198,6 +230,7 @@ private fun ScreenRouter(
                 onBack = { onNavigate(Screen.Home) },
                 onReaudit = { url -> onStartRun(url, RunMode.SCRIPTED) },
                 onOpenHtml = { ShareUtils.openAuditReport(context, current.auditId) },
+                onSaveZip = { host -> onSaveZip(current.auditId, host) },
                 onShareZip = { ShareUtils.shareAuditZip(context, current.auditId) },
                 onCopyText = { text -> copyText(context, text) },
                 modifier = modifier,
@@ -302,6 +335,7 @@ private fun AuditRunHost(
     runSeq: Int,
     onExit: () -> Unit,
     onOpenInAppReport: (String) -> Unit,
+    onSaveZip: (String, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -331,6 +365,9 @@ private fun AuditRunHost(
             } else {
                 runVm.openReport()
             }
+        },
+        onSaveReport = {
+            runState.auditId?.let { id -> onSaveZip(id, UrlValidator.hostOf(runState.url)) }
         },
         onShareReport = { runVm.shareReport() },
         onSwitchWidth = runVm.engine::switchWidth,
