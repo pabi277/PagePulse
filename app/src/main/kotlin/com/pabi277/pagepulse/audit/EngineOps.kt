@@ -77,11 +77,13 @@ internal object EngineOps {
         val y = obj?.get("y")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
         val w = obj?.get("w")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
         val h = obj?.get("h")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val iw = obj?.get("iw")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+        val ih = obj?.get("ih")?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
         if (w <= 0.0 || h <= 0.0) {
             return WebViewCapture.CaptureResult(ok = false, error = "Element has zero size")
         }
         delay(ANNOTATE_SETTLE_MS)
-        return WebViewCapture.captureCrop(wv, outFile, x, y, w, h)
+        return WebViewCapture.captureCrop(wv, outFile, WebViewCapture.ElementRect(x, y, w, h, iw, ih))
     }
 
     fun formatLinks(deep: DeepHealthReport?, broken: List<String>, scope: String): String {

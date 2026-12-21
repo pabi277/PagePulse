@@ -266,7 +266,7 @@ object DeepAuditJs {
         })()
     """.trimIndent()
 
-    /** Scroll safe selector into view and return its viewport bounding box JSON. */
+    /** Scroll safe selector into view and return its viewport bounding box + viewport size JSON. */
     fun jsScrollAndRect(selector: String): String = """
         (function(){
           try {
@@ -274,7 +274,10 @@ object DeepAuditJs {
             if (!el) return '';
             el.scrollIntoView({block:'center', inline:'nearest'});
             var r = el.getBoundingClientRect();
-            return JSON.stringify({x:r.left, y:r.top, w:r.width, h:r.height});
+            return JSON.stringify({
+              x:r.left, y:r.top, w:r.width, h:r.height,
+              iw:window.innerWidth || 0, ih:window.innerHeight || 0
+            });
           } catch (e) { return ''; }
         })()
     """.trimIndent()

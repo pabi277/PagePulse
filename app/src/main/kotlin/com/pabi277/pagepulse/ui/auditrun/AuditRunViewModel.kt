@@ -72,6 +72,7 @@ class AuditRunViewModel(app: Application) : AndroidViewModel(app) {
         engine.onCopyText = { text -> copyToClipboard(text) }
         engine.onOpenConsoleTab = { _consoleOpenSeq.value += 1 }
         engine.onOpenGallery = { _galleryOpenSeq.value += 1 }
+        engine.onReportUpdated = { s -> persist(s) }
         viewModelScope.launch {
             var announced = false
             _state.collect { s ->

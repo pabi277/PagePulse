@@ -230,4 +230,23 @@ class ReportBuilderTest {
         assertTrue(summary.contains("Visited pages & screens (2)"))
         assertTrue(summary.contains("page-02-settings.png"))
     }
+
+    @Test
+    fun `terminal workbook section renders assertions and escapes hostile text`() {
+        val lines = listOf(
+            com.pabi277.pagepulse.audit.CommandLine(1L, "resize 480 && assert errors == 0", isCommand = true),
+            com.pabi277.pagepulse.audit.CommandLine(2L, "PASS — 0 console errors", isCommand = false, ok = true),
+            com.pabi277.pagepulse.audit.CommandLine(3L, "FAIL — <script>xss</script>", isCommand = false, ok = false),
+        )
+        val html = ReportBuilder.build(input = input(), terminalLines = lines)
+        val summary = ReportBuilder.aiSummary(input = input(), terminalLines = lines)
+        assertTrue(html.contains("Terminal workbook"))
+        assertTrue(html.contains("1 command(s)"))
+        assertTrue(html.contains("term-cmd"))
+        assertTrue(html.contains("term-pass"))
+        assertTrue(html.contains("term-fail"))
+        assertFalse(html.contains("<script>xss</script>"))
+        assertTrue(html.contains("&lt;script&gt;xss&lt;/script&gt;"))
+        assertTrue(summary.contains("Terminal workbook (1 cmd, 1 pass, 1 fail):"))
+    }
 }

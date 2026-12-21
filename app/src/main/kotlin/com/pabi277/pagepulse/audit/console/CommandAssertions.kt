@@ -100,12 +100,11 @@ object CommandAssertions {
         }
     }
 
-    private const val HTTP_OK = 200
-
     private fun checkStatus(expr: String, snap: Snapshot): Pair<Boolean, String> {
         val max = Regex("(\\d+)").find(expr)?.groupValues?.get(1)?.toIntOrNull()
             ?: return false to "FAIL — invalid status limit"
-        val code = snap.lastHttpStatus ?: HTTP_OK
+        val code = snap.lastHttpStatus
+            ?: return false to "FAIL — HTTP status unknown (no main-frame response recorded)"
         return if (code < max) {
             true to "PASS — HTTP status $code (< $max)"
         } else {

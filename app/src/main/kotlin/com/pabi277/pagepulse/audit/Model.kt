@@ -59,6 +59,7 @@ data class ConsoleEntry(
 )
 
 /** One terminal command or result line inside the >_ console. */
+@Serializable
 data class CommandLine(
     val id: Long,
     val text: String,
@@ -126,6 +127,9 @@ data class AuditRunState(
     val subresourceErrors: List<String> = emptyList(),
     val terminal: List<CommandLine> = emptyList(),
     val commandHistory: List<String> = emptyList(),
+    val terminalBusy: Boolean = false,
+    val queuedCommands: Int = 0,
+    val reportSyncing: Boolean = false,
     val shots: List<ShotRecord> = emptyList(),
     val error: String? = null,
     val findings: List<Finding> = emptyList(),

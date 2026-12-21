@@ -59,9 +59,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pabi277.pagepulse.audit.CommandLine
 import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
@@ -211,6 +213,9 @@ private fun ReportBody(
         if (meta.pinnedNotes.isNotEmpty()) {
             item { NotesCard(meta.pinnedNotes) }
         }
+        if (meta.terminalLines.isNotEmpty()) {
+            item { TerminalWorkbookCard(meta.terminalLines) }
+        }
         item {
             ReportActionsBlock(
                 onCopyAi = {
@@ -228,6 +233,7 @@ private fun ReportBody(
                         pages = meta.pages,
                         brokenLinks = meta.brokenLinks,
                         runMode = meta.runMode,
+                        terminalLines = meta.terminalLines,
                     )
                     onCopyText(summary)
                 },
@@ -588,6 +594,45 @@ private fun NotesCard(notes: List<String>) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Manual watch notes", style = MaterialTheme.typography.titleSmall)
             notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun TerminalWorkbookCard(lines: List<CommandLine>) {
+    val cmds = lines.count { it.isCommand }
+    val passed = lines.count { !it.isCommand && it.ok && it.text.startsWith("PASS") }
+    val failed = lines.count { !it.isCommand && !it.ok }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Terminal workbook", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "$cmds command(s) · $passed pass · $failed fail",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                lines.forEach { line ->
+                    val color = when {
+                        !line.ok -> SemanticColors.Error
+                        !line.isCommand && line.text.startsWith("PASS") -> SemanticColors.Ok
+                        line.isCommand -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+                    Text(
+                        if (line.isCommand) "> ${line.text}" else line.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = color,
+                    )
+                }
+            }
         }
     }
 }

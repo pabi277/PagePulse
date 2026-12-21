@@ -376,6 +376,7 @@ private fun AuditRunHost(
         onToggleFit = runVm.engine::setFitToWidth,
         onRunCommand = runVm.engine::runCommand,
         onRunBatch = runVm.engine::runBatch,
+        onStopTerminal = runVm.engine::stopTerminal,
         onClearTerminal = runVm.engine::clearTerminal,
         onClearConsole = runVm.engine::clearConsole,
         onCopyText = runVm::copyToClipboard,

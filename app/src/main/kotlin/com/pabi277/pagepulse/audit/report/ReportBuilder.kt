@@ -1,5 +1,6 @@
 package com.pabi277.pagepulse.audit.report
 
+import com.pabi277.pagepulse.audit.CommandLine
 import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
@@ -66,6 +67,7 @@ object ReportBuilder {
     private const val DIM_PCT_SCALE = 10
     private const val PCT_MAX = 100
     private const val CONSOLE_LINES = 5
+    private const val MAX_SUMMARY_TERM_LINES = 20
 
     /** Findings that are new / gone vs the previous audit (null → no diff). */
     fun diff(current: List<Finding>, previous: PreviousAudit?): FindingDiff? {
@@ -91,6 +93,7 @@ object ReportBuilder {
         pages: List<PageAuditSummary> = emptyList(),
         brokenLinks: List<BrokenLink> = emptyList(),
         runMode: String = "auto",
+        terminalLines: List<CommandLine> = emptyList(),
     ): String = buildString {
         append("PagePulse audit summary\n")
         append("Mode: ").append(modeLabel(runMode, pages.size)).append('\n')
@@ -103,6 +106,7 @@ object ReportBuilder {
         append(findingLines(input.findings))
         diffFor(input)?.let { d -> append(diffLines(d, input)) }
         append(transportLines(input))
+        if (terminalLines.isNotEmpty()) append(terminalSummaryLines(terminalLines))
         append("Screenshots: ").append(input.shotNames.joinToString(", ")).append('\n')
     }
 
@@ -117,6 +121,7 @@ object ReportBuilder {
         pages: List<PageAuditSummary> = emptyList(),
         brokenLinks: List<BrokenLink> = emptyList(),
         runMode: String = "auto",
+        terminalLines: List<CommandLine> = emptyList(),
     ): String {
         val diff = diffFor(input)
         val shotLabels = pages.mapNotNull { p -> p.shotName?.let { it to p.path } }.toMap()
@@ -137,8 +142,9 @@ object ReportBuilder {
             if (pinnedNotes.isNotEmpty()) append(notesSection(pinnedNotes))
             append(findingsSection(input.findings))
             append(shotsSection(input, inlineImages, shotLabels))
+            if (terminalLines.isNotEmpty()) append(terminalSection(terminalLines))
             append(transportSection(input.transport))
-            append(summaryCard(aiSummary(input, pages, brokenLinks, runMode)))
+            append(summaryCard(aiSummary(input, pages, brokenLinks, runMode, terminalLines)))
             append(footer())
             append("</body></html>")
         }
@@ -307,6 +313,38 @@ object ReportBuilder {
             append("<li>Modern CSS: ").append(esc(m.modernCssFeatures.joinToString(", "))).append("</li>")
         }
         append("</ul></section>")
+    }
+
+    private fun terminalSummaryLines(lines: List<CommandLine>): String = buildString {
+        val cmds = lines.count { it.isCommand }
+        val passed = lines.count { !it.isCommand && it.ok && it.text.startsWith("PASS") }
+        val failed = lines.count { !it.isCommand && !it.ok }
+        append("\nTerminal workbook ($cmds cmd, $passed pass, $failed fail):\n")
+        for (line in lines.takeLast(MAX_SUMMARY_TERM_LINES)) {
+            append(if (line.isCommand) "> " else "  ").append(line.text).append('\n')
+        }
+    }
+
+    private fun terminalSection(lines: List<CommandLine>): String = buildString {
+        val cmds = lines.count { it.isCommand }
+        val passed = lines.count { !it.isCommand && it.ok && it.text.startsWith("PASS") }
+        val failed = lines.count { !it.isCommand && !it.ok }
+        append("<section class=\"card\"><h2>Terminal workbook</h2>")
+        append("<p class=\"muted\">").append(cmds).append(" command(s) · ")
+        append("<span class=\"up\">").append(passed).append(" pass</span> · ")
+        append("<span class=\"down\">").append(failed).append(" fail</span></p>")
+        append("<div class=\"term\">")
+        for (line in lines) {
+            val cls = when {
+                !line.ok -> "term-fail"
+                !line.isCommand && line.text.startsWith("PASS") -> "term-pass"
+                line.isCommand -> "term-cmd"
+                else -> "term-out"
+            }
+            val body = if (line.isCommand) "> ${line.text}" else line.text
+            append("<div class=\"").append(cls).append("\">").append(esc(body)).append("</div>")
+        }
+        append("</div></section>")
     }
 
     private fun notesSection(notes: List<String>): String = buildString {
@@ -479,6 +517,11 @@ object ReportBuilder {
         .shots figure{margin:0}
         .shots img{width:100%;border-radius:10px;border:1px solid #1E2A3F;display:block}
         .shots figcaption{font-size:11px;color:var(--muted);margin-top:4px;text-align:center}
+        .term{background:#0B1220;border:1px solid #1E2A3F;border-radius:10px;padding:12px;
+        font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap;
+        word-break:break-word;display:grid;gap:4px;max-height:360px;overflow:auto}
+        .term-cmd{color:var(--brand);font-weight:700}
+        .term-pass{color:var(--ok)}.term-fail{color:var(--error)}.term-out{color:var(--ink)}
         pre{background:#0B1220;border:1px solid #1E2A3F;border-radius:10px;padding:12px;
         overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-word}
         button{background:var(--brand);color:#04211F;border:0;border-radius:12px;

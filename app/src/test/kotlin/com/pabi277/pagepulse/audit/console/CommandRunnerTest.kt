@@ -85,5 +85,32 @@ class CommandRunnerTest {
         assertTrue(CommandAssertions.evaluate("h1 == 1", snap).first)
         assertTrue(CommandAssertions.evaluate("alt", snap).first)
         assertFalse(CommandAssertions.evaluate("contrast", snap).first)
+        val unknownStatusSnap = snap.copy(lastHttpStatus = null)
+        assertFalse(CommandAssertions.evaluate("status < 400", unknownStatusSnap).first)
+    }
+
+    @Test
+    fun `parses chain operators batch counts and token-level autocomplete`() {
+        val steps = CommandRunner.parseChainSteps("resize 480 && shot annotated p480; assert errors == 0")
+        assertEquals(3, steps.size)
+        assertFalse(steps[0].requiresPrevOk)
+        assertTrue(steps[1].requiresPrevOk)
+        assertFalse(steps[2].requiresPrevOk)
+
+        val script = "# comment\nresize 360 && shot full\n\nassert no-overflow\n"
+        val batch = CommandRunner.parseBatchSteps(script)
+        assertEquals(3, batch.size)
+        assertEquals(3, CommandRunner.countBatchSteps(script))
+        assertFalse(batch[0].requiresPrevOk)
+        assertTrue(batch[1].requiresPrevOk)
+        assertFalse(batch[2].requiresPrevOk)
+
+        assertTrue(CommandRunner.suggestToken("resize 480 && sh").contains("shot"))
+        assertEquals("resize 480 && shot ", CommandRunner.applySuggestion("resize 480 && sh", "shot"))
+        assertTrue(CommandRunner.suggestToken("check o").contains("overflow"))
+        assertEquals("check overflow", CommandRunner.applySuggestion("check o", "overflow"))
+        assertEquals("crawl 8\nshot full", CommandRunner.applySuggestion("crawl 8\nshot f", "full"))
+        assertTrue(CommandRunner.suggestToken("macro m").contains("mobile-sweep"))
+        assertEquals("assert errors == 0", CommandRunner.applySuggestion("assert er", "errors == 0"))
     }
 }

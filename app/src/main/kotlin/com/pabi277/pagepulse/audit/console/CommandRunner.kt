@@ -66,6 +66,12 @@ sealed interface ParsedCommand {
     data class Invalid(val reason: String) : ParsedCommand
 }
 
+data class ChainStep(
+    val command: ParsedCommand,
+    val raw: String,
+    val requiresPrevOk: Boolean = false,
+)
+
 @Suppress("TooManyFunctions") // One small parser function per allowlisted DSL verb
 object CommandRunner {
 
@@ -76,7 +82,7 @@ object CommandRunner {
     private const val DESKTOP_DP = 1280
     private const val MIN_ZOOM = 100
     private const val MAX_ZOOM = 200
-    private const val MAX_BATCH_LINES = 30
+    const val MAX_BATCH_LINES = 50
     private const val PERCENT_SCALE = 100.0
     private const val MAX_FLAG_LEN = 140
     private const val MIN_WAIT_MS = 50L
@@ -111,6 +117,37 @@ object CommandRunner {
 
     private val SAFE_SELECTOR = Regex("^[a-zA-Z0-9._#:\\-\\s>\\[\\]=*+~^$|]+$")
     private val SAFE_LABEL = Regex("^[a-zA-Z0-9_\\-]{1,28}$")
+    private val CHAIN_SEP_REGEX = Regex("&&|;")
+    private val SEGMENT_SEP_REGEX = Regex("&&|;|\\n")
+    private val ARG_COMPLETIONS: Map<String, List<String>> = mapOf(
+        "check" to ALLOWED_CHECKS.sorted(),
+        "shot" to listOf("full", "annotated", "widths", "viewport", "el"),
+        "screenshot" to listOf("full", "annotated", "widths", "viewport", "el"),
+        "ss" to listOf("full", "annotated", "widths", "viewport", "el"),
+        "snap" to listOf("full", "annotated", "widths", "viewport", "el"),
+        "capture" to listOf("full", "annotated", "widths", "viewport", "el"),
+        "resize" to listOf("360", "480", "768", "1280", "1440", "1920", "mobile", "tablet", "desktop"),
+        "w" to listOf("360", "480", "768", "1280", "1440", "1920", "mobile", "tablet", "desktop"),
+        "width" to listOf("360", "480", "768", "1280", "1440", "1920", "mobile", "tablet", "desktop"),
+        "desktop" to listOf("on", "off"),
+        "landscape" to listOf("on", "off"),
+        "fit" to listOf("on", "off"),
+        "links" to listOf("all", "internal", "external", "broken"),
+        "highlight" to listOf("issues", "clear"),
+        "hl" to listOf("issues", "clear"),
+        "scroll" to listOf("top", "25%", "50%", "75%", "bottom"),
+        "zoom" to listOf("100", "125", "150", "200"),
+        "macro" to CommandAssertions.MACROS.keys.sorted(),
+        "assert" to listOf(
+            "no-overflow",
+            "errors == 0",
+            "h1 == 1",
+            "alt",
+            "contrast",
+            "fps >= 45",
+            "status < 400",
+        ),
+    )
 
     private val simpleCommands: Map<String, ParsedCommand> = mapOf(
         "help" to ParsedCommand.Help,
@@ -192,22 +229,37 @@ object CommandRunner {
             ?: unknownVerb(verb)
     }
 
+    /** Parse chained commands separated by `&&` (short-circuit) or `;` (always). */
+    fun parseChainSteps(raw: String): List<ChainStep> {
+        val steps = mutableListOf<ChainStep>()
+        var cursor = 0
+        var requiresPrevOk = false
+        for (match in CHAIN_SEP_REGEX.findAll(raw)) {
+            val part = raw.substring(cursor, match.range.first).trim()
+            if (part.isNotEmpty()) {
+                steps += ChainStep(command = parse(part), raw = part, requiresPrevOk = requiresPrevOk)
+            }
+            requiresPrevOk = match.value == "&&"
+            cursor = match.range.last + 1
+        }
+        val tail = raw.substring(cursor).trim()
+        if (tail.isNotEmpty()) {
+            steps += ChainStep(command = parse(tail), raw = tail, requiresPrevOk = requiresPrevOk)
+        }
+        return steps.take(MAX_BATCH_LINES)
+    }
+
     /** Parse chained commands separated by `&&` or `;`. */
-    fun parseChain(raw: String): List<ParsedCommand> = raw
-        .split(Regex("\\s*(?:&&|;)\\s*"))
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .take(MAX_BATCH_LINES)
-        .map { parse(it) }
+    fun parseChain(raw: String): List<ParsedCommand> = parseChainSteps(raw).map { it.command }
+
+    /** Parse a multi-line script into chained steps (comments/blanks ignored). */
+    fun parseBatchSteps(block: String): List<ChainStep> = parseAllBatchSteps(block).take(MAX_BATCH_LINES)
+
+    /** Total executable command count in a script before [MAX_BATCH_LINES] capping. */
+    fun countBatchSteps(block: String): Int = parseAllBatchSteps(block).size
 
     /** Parse a multi-line script (comments/blanks ignored, chains expanded). */
-    fun parseBatch(block: String): List<ParsedCommand> = block
-        .lineSequence()
-        .map { it.trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("//") }
-        .flatMap { parseChain(it).asSequence() }
-        .take(MAX_BATCH_LINES)
-        .toList()
+    fun parseBatch(block: String): List<ParsedCommand> = parseBatchSteps(block).map { it.command }
 
     /** Prefix autocomplete suggestions for the Terminal input field. */
     fun suggest(prefix: String): List<String> {
@@ -215,6 +267,58 @@ object CommandRunner {
         if (q.isEmpty()) return emptyList()
         return (ALL_VERBS + QUICK_CHIPS).distinct().filter { it.startsWith(q) }.take(MAX_SUGGESTIONS)
     }
+
+    /** Token-aware autocomplete for chained (`&&` / `;`) and multi-line inputs. */
+    fun suggestToken(input: String): List<String> {
+        val ctx = activeTokenContext(input) ?: return emptyList()
+        return if (ctx.verb == null) {
+            (ALL_VERBS + QUICK_CHIPS).distinct()
+                .filter { it.startsWith(ctx.partial) }
+                .take(MAX_SUGGESTIONS)
+        } else {
+            val options = ARG_COMPLETIONS[ctx.verb] ?: return emptyList()
+            options.filter { it.lowercase().startsWith(ctx.partial) }.take(MAX_SUGGESTIONS)
+        }
+    }
+
+    /** Replace only the active token/segment when picking an autocomplete suggestion. */
+    fun applySuggestion(input: String, chosen: String): String {
+        val ctx = activeTokenContext(input) ?: return input
+        val suffix = if (ctx.verb == null) {
+            if (chosen.contains(' ')) chosen else "$chosen "
+        } else if (chosen == "el") {
+            "el "
+        } else {
+            chosen
+        }
+        return input.substring(0, ctx.replaceStart) + suffix
+    }
+
+    private data class TokenContext(val verb: String?, val partial: String, val replaceStart: Int)
+
+    private fun activeTokenContext(input: String): TokenContext? {
+        val sepEnd = SEGMENT_SEP_REGEX.findAll(input).lastOrNull()?.let { it.range.last + 1 } ?: 0
+        val rawSeg = input.substring(sepEnd)
+        val leadWs = rawSeg.takeWhile { it.isWhitespace() }.length
+        val segStart = sepEnd + leadWs
+        val seg = input.substring(segStart)
+        if (seg.isEmpty()) return null
+        val wsIdx = seg.indexOfFirst { it.isWhitespace() }
+        if (wsIdx < 0) return TokenContext(verb = null, partial = seg.lowercase(), replaceStart = segStart)
+        val verb = seg.substring(0, wsIdx).lowercase()
+        val afterVerbWs = seg.substring(wsIdx).takeWhile { it.isWhitespace() }.length
+        val argStart = segStart + wsIdx + afterVerbWs
+        val argRaw = input.substring(argStart)
+        if (verb != "assert" && argRaw.any { it.isWhitespace() }) return null
+        return TokenContext(verb = verb, partial = argRaw.lowercase(), replaceStart = argStart)
+    }
+
+    private fun parseAllBatchSteps(block: String): List<ChainStep> = block
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("//") }
+        .flatMap { parseChainSteps(it).asSequence() }
+        .toList()
 
     fun helpText(): String = buildString {
         appendLine("PagePulse Terminal (safe, offline, chain with &&):")

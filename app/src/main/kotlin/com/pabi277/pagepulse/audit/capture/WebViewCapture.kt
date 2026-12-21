@@ -227,15 +227,39 @@ object WebViewCapture {
         return cropped
     }
 
-    /** Capture one element matching (`leftCss`,`topCss`,`widthCss`,`heightCss`) inside current view. */
-    @Suppress("LongParameterList")
+    data class ElementRect(
+        val leftCss: Double,
+        val topCss: Double,
+        val widthCss: Double,
+        val heightCss: Double,
+        val viewportCssW: Double = 0.0,
+        val viewportCssH: Double = 0.0,
+    )
+
+    private data class CropScale(val pxPerCssX: Double, val pxPerCssY: Double, val offsetX: Int, val offsetY: Int)
+
+    private fun computeCropScale(
+        full: Bitmap,
+        method: String,
+        rect: ElementRect,
+        density: Double,
+    ): CropScale {
+        val webRect = if (method == "pixelcopy") webViewWindowBounds else null
+        val stageRect = if (method == "pixelcopy") stageWindowBounds else null
+        val refW = webRect?.width()?.takeIf { it > 0 }?.toDouble() ?: full.width.toDouble()
+        val refH = webRect?.height()?.takeIf { it > 0 }?.toDouble() ?: full.height.toDouble()
+        val pxPerCssX = if (rect.viewportCssW > 0.0) refW / rect.viewportCssW else density
+        val pxPerCssY = if (rect.viewportCssH > 0.0) refH / rect.viewportCssH else density
+        val offsetX = if (webRect != null && stageRect != null) (stageRect.left - webRect.left).coerceAtLeast(0) else 0
+        val offsetY = if (webRect != null && stageRect != null) (stageRect.top - webRect.top).coerceAtLeast(0) else 0
+        return CropScale(pxPerCssX, pxPerCssY, offsetX, offsetY)
+    }
+
+    /** Capture one element matching [rect] inside the current (possibly scaled desktop) view. */
     suspend fun captureCrop(
         wv: WebView,
         outFile: File,
-        leftCss: Double,
-        topCss: Double,
-        widthCss: Double,
-        heightCss: Double,
+        rect: ElementRect,
     ): CaptureResult {
         if (wv.width < MIN_DIM || wv.height < MIN_DIM) {
             return CaptureResult(ok = false, error = "WebView viewport is zero-sized")
@@ -243,11 +267,12 @@ object WebViewCapture {
         awaitVisualReady(wv)
         val (full, method) = grabVisibleBitmap(wv)
             ?: return CaptureResult(ok = false, error = "Could not capture element frame")
-        val density = wv.resources.displayMetrics.density.coerceAtLeast(1f)
-        val x = (leftCss * density).roundToInt().coerceIn(0, full.width - 1)
-        val y = (topCss * density).roundToInt().coerceIn(0, full.height - 1)
-        val w = (widthCss * density).roundToInt().coerceIn(1, min(MAX_ELEMENT_DIM, full.width - x))
-        val h = (heightCss * density).roundToInt().coerceIn(1, min(MAX_ELEMENT_DIM, full.height - y))
+        val density = wv.resources.displayMetrics.density.coerceAtLeast(1f).toDouble()
+        val scale = computeCropScale(full, method, rect, density)
+        val x = (rect.leftCss * scale.pxPerCssX - scale.offsetX).roundToInt().coerceIn(0, full.width - 1)
+        val y = (rect.topCss * scale.pxPerCssY - scale.offsetY).roundToInt().coerceIn(0, full.height - 1)
+        val w = (rect.widthCss * scale.pxPerCssX).roundToInt().coerceIn(1, min(MAX_ELEMENT_DIM, full.width - x))
+        val h = (rect.heightCss * scale.pxPerCssY).roundToInt().coerceIn(1, min(MAX_ELEMENT_DIM, full.height - y))
         val crop = Bitmap.createBitmap(full, x, y, w, h)
         if (crop !== full) full.recycle()
         return writePng(crop, outFile, "$method-crop")

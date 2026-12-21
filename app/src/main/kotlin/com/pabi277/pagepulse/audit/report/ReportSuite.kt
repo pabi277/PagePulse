@@ -1,6 +1,7 @@
 package com.pabi277.pagepulse.audit.report
 
 import android.util.Base64
+import com.pabi277.pagepulse.audit.CommandLine
 import com.pabi277.pagepulse.audit.checks.DeepHealthReport
 import com.pabi277.pagepulse.audit.checks.Finding
 import com.pabi277.pagepulse.audit.checks.MotionReport
@@ -25,6 +26,7 @@ data class SavedReportMeta(
     val pages: List<PageAuditSummary> = emptyList(),
     val brokenLinks: List<BrokenLink> = emptyList(),
     val pinnedNotes: List<String> = emptyList(),
+    val terminalLines: List<CommandLine> = emptyList(),
     val previousAuditId: String? = null,
     val previousScore: Int? = null,
     val previousFindingIds: Set<String> = emptySet(),
@@ -85,6 +87,7 @@ object ReportSuite {
         pages: List<PageAuditSummary> = emptyList(),
         brokenLinks: List<BrokenLink> = emptyList(),
         runMode: String = "auto",
+        terminalLines: List<CommandLine> = emptyList(),
     ): Boolean = runCatching {
         val auditDir = shotsDir.parentFile ?: error("shots dir has no parent")
         val storageRoot = auditDir.parentFile
@@ -109,6 +112,7 @@ object ReportSuite {
                     pages = pages,
                     brokenLinks = brokenLinks,
                     pinnedNotes = pinnedNotes,
+                    terminalLines = terminalLines,
                     previousAuditId = prevId,
                     previousScore = input.previous?.feelScore,
                     previousFindingIds = input.previous?.findingIds.orEmpty(),
@@ -126,6 +130,7 @@ object ReportSuite {
                 pages = pages,
                 brokenLinks = brokenLinks,
                 runMode = runMode,
+                terminalLines = terminalLines,
             ),
         )
         ScoreCardRenderer.render(input, File(shotsDir, "score-card.png"))

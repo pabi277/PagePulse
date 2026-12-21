@@ -72,9 +72,14 @@ internal fun InspectorSheetBody(
     onFlagIssue: (String) -> Unit,
     onToggleHighlights: () -> Unit,
     onFinishManual: () -> Unit,
+    onStopTerminal: () -> Unit = {},
     onSaveShot: (ShotRecord) -> Unit = {},
     onShareShot: (ShotRecord) -> Unit = {},
 ) {
+    val sendToTerminal: (String) -> Unit = { cmd ->
+        onTabSelected(SheetTab.TERMINAL)
+        onRunCommand(cmd)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -90,7 +95,11 @@ internal fun InspectorSheetBody(
                 onToggleHighlights = onToggleHighlights,
                 onFinishManual = onFinishManual,
             )
-            SheetTab.CHECKS -> ChecksTabContent(state = state, onCopyText = onCopyText)
+            SheetTab.CHECKS -> ChecksTabContent(
+                state = state,
+                onCopyText = onCopyText,
+                onSendToTerminal = sendToTerminal,
+            )
             SheetTab.CONSOLE -> ConsoleTabContent(
                 entries = state.console,
                 onCopyText = onCopyText,
@@ -106,6 +115,10 @@ internal fun InspectorSheetBody(
                 onCopyText = onCopyText,
                 onSaveShot = onSaveShot,
                 onShareShot = onShareShot,
+                busy = state.terminalBusy,
+                queuedCount = state.queuedCommands,
+                reportSyncing = state.reportSyncing,
+                onStop = onStopTerminal,
             )
         }
     }
@@ -128,7 +141,7 @@ private fun TabStrip(
             val label = when (tab) {
                 SheetTab.CHECKS -> "${tab.label} (${state.findings.size})"
                 SheetTab.CONSOLE -> if (errCount > 0) "Console ($errCount!)" else "Console (${state.console.size})"
-                SheetTab.TERMINAL -> ">_ Terminal"
+                SheetTab.TERMINAL -> if (state.terminalBusy) ">_ Terminal •" else ">_ Terminal"
                 SheetTab.STEPS -> tab.label
             }
             FilterChip(
@@ -269,7 +282,11 @@ private fun TranscriptCard(e: TranscriptEntry) {
 }
 
 @Composable
-private fun ChecksTabContent(state: AuditRunState, onCopyText: (String) -> Unit) {
+private fun ChecksTabContent(
+    state: AuditRunState,
+    onCopyText: (String) -> Unit,
+    onSendToTerminal: (String) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
@@ -278,10 +295,10 @@ private fun ChecksTabContent(state: AuditRunState, onCopyText: (String) -> Unit)
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         state.deepHealth?.let { deep ->
-            item { DeepHealthSummaryCard(deep) }
+            item { DeepHealthSummaryCard(deep, onSendToTerminal) }
         }
         state.motionReport?.let { motion ->
-            item { Motion3dSummaryCard(motion) }
+            item { Motion3dSummaryCard(motion, onSendToTerminal) }
         }
         if (state.findings.isEmpty()) {
             item {
@@ -293,14 +310,14 @@ private fun ChecksTabContent(state: AuditRunState, onCopyText: (String) -> Unit)
             }
         } else {
             items(state.findings, key = { it.id }) { finding ->
-                FindingRowCard(state.url, finding, onCopyText)
+                FindingRowCard(state.url, finding, onCopyText, onSendToTerminal)
             }
         }
     }
 }
 
 @Composable
-private fun DeepHealthSummaryCard(d: DeepHealthReport) {
+private fun DeepHealthSummaryCard(d: DeepHealthReport, onSendToTerminal: (String) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
@@ -322,12 +339,13 @@ private fun DeepHealthSummaryCard(d: DeepHealthReport) {
                     "Low contrast: ${d.lowContrastCount} · Sticky: ${d.stickyHeaderPct}%",
                 style = MaterialTheme.typography.bodySmall,
             )
+            QuickCommandRow(listOf("perf", "contrast", "headings", "images"), onSendToTerminal)
         }
     }
 }
 
 @Composable
-private fun Motion3dSummaryCard(m: MotionReport) {
+private fun Motion3dSummaryCard(m: MotionReport, onSendToTerminal: (String) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
@@ -359,50 +377,105 @@ private fun Motion3dSummaryCard(m: MotionReport) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            QuickCommandRow(listOf("check 3d", "check fps", "highlight issues"), onSendToTerminal)
         }
     }
 }
 
 @Composable
-private fun FindingRowCard(url: String, f: Finding, onCopyText: (String) -> Unit) {
+private fun QuickCommandRow(commands: List<String>, onSendToTerminal: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        commands.forEach { cmd ->
+            FilterChip(
+                selected = false,
+                onClick = { onSendToTerminal(cmd) },
+                label = { Text(cmd, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FindingRowCard(
+    url: String,
+    f: Finding,
+    onCopyText: (String) -> Unit,
+    onSendToTerminal: (String) -> Unit,
+) {
     val badgeColor = when (f.severity) {
         Severity.ERROR -> SemanticColors.Error
         Severity.WARN -> SemanticColors.Warn
         Severity.INFO -> SemanticColors.Info
     }
+    val actions = remember(f.id, f.message) { findingTerminalActions(f) }
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Surface(color = badgeColor, shape = RoundedCornerShape(6.dp)) {
-                Text(
-                    f.severity.name,
-                    color = MaterialTheme.colorScheme.surface,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Surface(color = badgeColor, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        f.severity.name,
+                        color = MaterialTheme.colorScheme.surface,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(f.message, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "${f.id} · ${f.dim}" + (f.widthDp?.let { " · @${it}dp" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            Column(Modifier.weight(1f)) {
-                Text(f.message, style = MaterialTheme.typography.bodySmall)
-                Text(
-                    "${f.id} · ${f.dim}" + (f.widthDp?.let { " · @${it}dp" } ?: ""),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = {
-                onCopyText("Fix on $url: [${f.severity}] ${f.id} — ${f.message}")
-            }) {
-                Text("Copy", style = MaterialTheme.typography.labelSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(
+                    onClick = { onCopyText("Fix on $url: [${f.severity}] ${f.id} — ${f.message}") },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) { Text("Copy", style = MaterialTheme.typography.labelSmall) }
+                actions.forEach { (label, cmd) ->
+                    TextButton(
+                        onClick = { onSendToTerminal(cmd) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) { Text(label, style = MaterialTheme.typography.labelSmall) }
+                }
             }
         }
     }
+}
+
+private const val MAX_SHOT_TAG_LEN = 24
+private const val MAX_FLAG_MSG_LEN = 80
+
+private fun findingTerminalActions(f: Finding): List<Pair<String, String>> {
+    val safeTag = f.id.lowercase().replace(Regex("[^a-z0-9_-]"), "-").take(MAX_SHOT_TAG_LEN)
+    val cleanMsg = f.message.replace("&&", "and").replace(';', ',').take(MAX_FLAG_MSG_LEN)
+    val inspect = when {
+        f.id.startsWith("img-") -> "Images" to "images"
+        f.id.startsWith("a11y-heading") -> "Headings" to "headings"
+        f.id.startsWith("a11y-form") -> "Forms" to "forms"
+        f.id.startsWith("motion") || f.dim == "motion" -> "3D/CSS" to "check 3d"
+        f.id.startsWith("perf-") || f.id.startsWith("layout-sticky") -> "Perf" to "perf"
+        else -> "Highlight" to "highlight issues"
+    }
+    return listOf(
+        inspect,
+        "Shot" to "shot annotated $safeTag",
+        "Flag" to "flag [${f.severity}] ${f.id}: $cleanMsg",
+    )
 }
 
 @Composable

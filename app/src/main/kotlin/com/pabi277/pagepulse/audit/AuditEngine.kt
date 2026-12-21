@@ -17,6 +17,7 @@ import com.pabi277.pagepulse.audit.checks.MotionCssInspector
 import com.pabi277.pagepulse.audit.checks.MotionReport
 import com.pabi277.pagepulse.audit.checks.Score
 import com.pabi277.pagepulse.audit.checks.Severity
+import com.pabi277.pagepulse.audit.console.ChainStep
 import com.pabi277.pagepulse.audit.console.CommandAssertions
 import com.pabi277.pagepulse.audit.console.CommandRunner
 import com.pabi277.pagepulse.audit.console.ParsedCommand
@@ -35,10 +36,13 @@ import java.io.File
 import java.net.URI
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -85,13 +89,15 @@ class AuditEngine(
         private const val SHOT_SUFFIX_MOD = 10_000L
         private const val WAIT_IDLE_MS = 900L
         private const val HTTP_ERR_MIN = 400
-        private const val HTTP_OK = 200
     }
 
     private var webView: WebView? = null
     private var defaultUserAgent: String = ""
     private var activeJob: Job? = null
     private var pollJob: Job? = null
+    private var terminalJob: Job? = null
+    private val terminalQueue = ArrayDeque<List<ChainStep>>()
+    private var reportDirty: Boolean = false
     private var loadWaiter: CompletableDeferred<Unit>? = null
     private var manualFinish: CompletableDeferred<Unit>? = null
     private var runStartElapsed: Long = 0L
@@ -126,6 +132,7 @@ class AuditEngine(
     var onCopyText: ((String) -> Unit)? = null
     var onOpenConsoleTab: (() -> Unit)? = null
     var onOpenGallery: (() -> Unit)? = null
+    var onReportUpdated: ((AuditRunState) -> Unit)? = null
 
     fun configure(
         widths: Set<Int>,
@@ -159,6 +166,9 @@ class AuditEngine(
     fun detach() {
         activeJob?.cancel()
         pollJob?.cancel()
+        terminalQueue.clear()
+        terminalJob?.cancel()
+        terminalJob = null
         loadWaiter?.cancel()
         manualFinish?.cancel()
         webView?.setOnScrollChangeListener(null)
@@ -240,7 +250,11 @@ class AuditEngine(
         val clean = note.trim()
         if (clean.isEmpty()) return
         state = state.copy(pinnedNotes = state.pinnedNotes + clean)
+        reportDirty = true
         push(TranscriptEntry(elapsed(), "flag", note = clean))
+        if (terminalJob?.isActive != true && canSyncReportNow()) {
+            scope.launch { syncReport() }
+        }
     }
 
     fun toggleIssueHighlights() {
@@ -264,15 +278,83 @@ class AuditEngine(
         val history = (listOf(trimmed) + state.commandHistory.filterNot { it == trimmed }).take(MAX_CMD_HISTORY)
         state = state.copy(commandHistory = history)
         appendTerminal(trimmed, isCommand = true)
-        val chain = CommandRunner.parseChain(trimmed)
-        scope.launch { chain.forEach { executeParsed(it) } }
+        val steps = CommandRunner.parseChainSteps(trimmed)
+        enqueueTerminalSteps(steps)
     }
 
     fun runBatch(block: String) {
-        val cmds = CommandRunner.parseBatch(block)
-        if (cmds.isEmpty()) return
-        appendTerminal("Running ${cmds.size} command(s)…", isCommand = true)
-        scope.launch { cmds.forEach { executeParsed(it) } }
+        val total = CommandRunner.countBatchSteps(block)
+        val steps = CommandRunner.parseBatchSteps(block)
+        if (steps.isEmpty()) return
+        val trimmed = block.trim()
+        val history = (listOf(trimmed) + state.commandHistory.filterNot { it == trimmed }).take(MAX_CMD_HISTORY)
+        state = state.copy(commandHistory = history)
+        val note = if (total > CommandRunner.MAX_BATCH_LINES) {
+            "Running first ${steps.size} of $total command(s) (limit ${CommandRunner.MAX_BATCH_LINES})…"
+        } else {
+            "Running ${steps.size} command(s)…"
+        }
+        appendTerminal(note, isCommand = true)
+        enqueueTerminalSteps(steps)
+    }
+
+    fun stopTerminal() {
+        val wasActive = terminalJob?.isActive == true || terminalQueue.isNotEmpty()
+        terminalQueue.clear()
+        terminalJob?.cancel()
+        terminalJob = null
+        state = state.copy(terminalBusy = false, queuedCommands = 0)
+        onUpdate(state)
+        if (wasActive) appendTerminal("Stopped queued commands.", ok = false)
+    }
+
+    private fun enqueueTerminalSteps(steps: List<ChainStep>) {
+        if (steps.isEmpty()) return
+        terminalQueue.addLast(steps)
+        if (terminalJob?.isActive == true) {
+            state = state.copy(queuedCommands = terminalQueue.size)
+            onUpdate(state)
+            appendTerminal("Queued (${terminalQueue.size} batch(es) pending)…")
+            return
+        }
+        terminalJob = scope.launch { drainTerminalQueue() }
+    }
+
+    private suspend fun drainTerminalQueue() {
+        val myJob = currentCoroutineContext()[Job]
+        state = state.copy(terminalBusy = true, queuedCommands = (terminalQueue.size - 1).coerceAtLeast(0))
+        onUpdate(state)
+        try {
+            while (terminalQueue.isNotEmpty() && currentCoroutineContext().isActive) {
+                val next = terminalQueue.removeFirst()
+                state = state.copy(queuedCommands = terminalQueue.size)
+                onUpdate(state)
+                runSteps(next)
+                if (reportDirty && canSyncReportNow()) syncReport()
+            }
+        } finally {
+            if (terminalJob === myJob) {
+                terminalJob = null
+                state = state.copy(terminalBusy = false, queuedCommands = 0)
+                onUpdate(state)
+            }
+        }
+    }
+
+    private suspend fun runSteps(steps: List<ChainStep>): Boolean {
+        var prevOk = true
+        var allOk = true
+        for (step in steps) {
+            if (step.requiresPrevOk && !prevOk) {
+                appendTerminal("Skipped (previous step failed): ${step.raw}", ok = false)
+                allOk = false
+            } else {
+                val ok = executeParsed(step.command)
+                prevOk = ok
+                if (!ok) allOk = false
+            }
+        }
+        return allOk
     }
 
     private fun persistentClient(): WebViewClient = object : WebViewClient() {
@@ -350,6 +432,7 @@ class AuditEngine(
         pendingManualNavUrl = null
         manualCaptureActive = false
         lastManualScrollY = 0
+        reportDirty = false
         val startWidth = configuredWidths.firstOrNull()?.dp ?: Width.W360.dp
         val startDesktop = Width.isDesktopWidth(startWidth)
         webView?.let { WebViewFactory.applyUserAgent(it, startDesktop && desktopUaEnabled, defaultUserAgent) }
@@ -623,109 +706,159 @@ class AuditEngine(
         }
     }
 
-    @Suppress("CyclomaticComplexMethod")
-    private suspend fun executeParsed(cmd: ParsedCommand) {
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private suspend fun executeParsed(cmd: ParsedCommand): Boolean {
         val wv = webView
-        when (cmd) {
-            ParsedCommand.Help -> appendTerminal(CommandRunner.helpText())
-            ParsedCommand.Clear -> clearTerminal()
-            ParsedCommand.Info -> appendTerminal(TerminalFormatter.formatInfo(state))
-            ParsedCommand.OpenConsole -> onOpenConsoleTab?.invoke()
-            ParsedCommand.Export -> copyAiSummary()
-            ParsedCommand.ListShots -> listShotsTerminal()
-            ParsedCommand.ListMacros -> appendTerminal(
+        return when (cmd) {
+            ParsedCommand.Help -> okOutput(CommandRunner.helpText())
+            ParsedCommand.Clear -> {
+                clearTerminal()
+                true
+            }
+            ParsedCommand.Info -> okOutput(TerminalFormatter.formatInfo(state))
+            ParsedCommand.OpenConsole -> {
+                onOpenConsoleTab?.invoke()
+                true
+            }
+            ParsedCommand.Export -> {
+                copyAiSummary()
+                true
+            }
+            ParsedCommand.ListShots -> {
+                listShotsTerminal()
+                true
+            }
+            ParsedCommand.ListMacros -> okOutput(
                 "Macros:\n" + CommandAssertions.MACROS.entries.joinToString("\n") { "  ${it.key}: ${it.value}" },
             )
-            ParsedCommand.Routes -> showRoutesTerminal()
-            ParsedCommand.Net -> showNetTerminal()
-            ParsedCommand.Diff -> appendTerminal(
+            ParsedCommand.Routes -> {
+                showRoutesTerminal()
+                true
+            }
+            ParsedCommand.Net -> {
+                showNetTerminal()
+                true
+            }
+            ParsedCommand.Diff -> okOutput(
                 TerminalFormatter.formatDiff(storageRoot, state.auditId, state.url, state.score, state.findings),
             )
-            ParsedCommand.Audit -> start(state.url, RunMode.SCRIPTED, state.crawlMode)
+            ParsedCommand.Audit -> {
+                start(state.url, RunMode.SCRIPTED, state.crawlMode)
+                true
+            }
             is ParsedCommand.AssertExpr -> runAssertTerminal(cmd.expr)
-            is ParsedCommand.Macro -> runBatch(CommandAssertions.MACROS[cmd.name].orEmpty())
+            is ParsedCommand.Macro -> runSteps(
+                CommandRunner.parseBatchSteps(CommandAssertions.MACROS[cmd.name].orEmpty()),
+            )
             is ParsedCommand.WaitMs -> {
                 delay(cmd.millis)
-                appendTerminal("Waited ${cmd.millis}ms")
+                okOutput("Waited ${cmd.millis}ms")
             }
             is ParsedCommand.Desktop -> toggleMode("desktop", cmd.enabled) { setDesktopMode(it) }
             is ParsedCommand.Landscape -> toggleMode("landscape", cmd.enabled) { setLandscape(it) }
             is ParsedCommand.Fit -> toggleMode("fit", cmd.enabled) { setFitToWidth(it) }
             is ParsedCommand.Flag -> {
                 flagIssue(cmd.note)
-                appendTerminal("Pinned note: ${cmd.note}")
+                okOutput("Pinned note: ${cmd.note}")
             }
-            is ParsedCommand.Invalid -> appendTerminal(cmd.reason, ok = false)
-            else -> if (wv != null) executeWebCommand(wv, cmd) else appendTerminal("WebView not ready", ok = false)
+            is ParsedCommand.Invalid -> {
+                appendTerminal(cmd.reason, ok = false)
+                false
+            }
+            else -> if (wv != null) {
+                executeWebCommand(wv, cmd)
+            } else {
+                appendTerminal("WebView not ready", ok = false)
+                false
+            }
         }
+    }
+
+    private fun okOutput(msg: String): Boolean {
+        appendTerminal(msg)
+        return true
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private suspend fun executeWebCommand(wv: WebView, cmd: ParsedCommand) {
-        when (cmd) {
-            is ParsedCommand.Open -> openFromTerminal(wv, cmd.url)
-            ParsedCommand.Reload -> {
-                reloadAndWait(wv)
-                appendTerminal("Reloaded & settled")
-            }
-            ParsedCommand.WaitLoad -> {
-                EngineOps.waitForFontsAndFrames(wv)
-                appendTerminal("Page settled (fonts + frames ready)")
-            }
-            ParsedCommand.WaitIdle -> {
-                delay(WAIT_IDLE_MS)
-                EngineOps.waitForFontsAndFrames(wv)
-                appendTerminal("Idle wait complete")
-            }
-            is ParsedCommand.Resize -> {
-                switchWidth(cmd.widthDp)
-                reloadAndWait(wv)
-                appendTerminal("Resized & settled at ${cmd.widthDp}dp")
-            }
-            ParsedCommand.Back -> appendTerminal(if (goBackInPage()) "Went back" else "No page history")
-            ParsedCommand.Forward -> {
-                if (wv.canGoForward()) wv.goForward()
-                appendTerminal(if (wv.canGoForward()) "Went forward" else "Forward triggered")
-            }
-            is ParsedCommand.Scroll -> {
-                EngineOps.evalJs(wv, PageWalker.jsScrollTo(cmd.fraction))
-                appendTerminal("Scrolled to ${(cmd.fraction * PERCENT_MULT).toInt()}%")
-            }
-            is ParsedCommand.Zoom -> {
-                wv.settings.textZoom = cmd.percent
-                state = state.copy(textZoomPercent = cmd.percent)
-                onUpdate(state)
-                appendTerminal("textZoom=${cmd.percent}%")
-            }
-            is ParsedCommand.Check -> runTerminalCheck(wv, cmd.group)
-            ParsedCommand.Sitemap -> fetchSitemapTerminal()
-            is ParsedCommand.Crawl -> startCrawlFromTerminal(wv, cmd.maxPages)
-            is ParsedCommand.Links -> appendTerminal(
-                EngineOps.formatLinks(deepHealth, state.brokenLinks.map { "${it.status} ${it.targetUrl}" }, cmd.scope),
-            )
-            ParsedCommand.Perf -> runPerfTerminal(wv)
-            ParsedCommand.Contrast -> runContrastTerminal(wv)
-            ParsedCommand.Headings ->
-                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_HEADINGS)).orEmpty())
-            ParsedCommand.Images ->
-                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_IMAGES)).orEmpty())
-            ParsedCommand.Forms ->
-                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_FORMS)).orEmpty())
-            is ParsedCommand.CssInspect -> appendTerminal(
-                EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsCssInspect(cmd.selector))).orEmpty(),
-            )
-            is ParsedCommand.TextOf ->
-                appendTerminal(EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsTextOf(cmd.selector))).orEmpty())
-            ParsedCommand.HighlightIssues -> highlightIssues(wv)
-            ParsedCommand.ClearHighlights -> clearHighlights(wv)
-            is ParsedCommand.HighlightSelector -> highlightSelector(wv, cmd.selector)
-            ParsedCommand.TapMenu -> tapMenuStep(wv)
-            is ParsedCommand.Shot -> runShotCommand(wv, cmd.mode, cmd.label)
-            else -> Unit
+    private suspend fun executeWebCommand(wv: WebView, cmd: ParsedCommand): Boolean = when (cmd) {
+        is ParsedCommand.Open -> openFromTerminal(wv, cmd.url)
+        ParsedCommand.Reload -> {
+            reloadAndWait(wv)
+            okOutput("Reloaded & settled")
         }
+        ParsedCommand.WaitLoad -> {
+            EngineOps.waitForFontsAndFrames(wv)
+            okOutput("Page settled (fonts + frames ready)")
+        }
+        ParsedCommand.WaitIdle -> {
+            delay(WAIT_IDLE_MS)
+            EngineOps.waitForFontsAndFrames(wv)
+            okOutput("Idle wait complete")
+        }
+        is ParsedCommand.Resize -> {
+            switchWidth(cmd.widthDp)
+            reloadAndWait(wv)
+            okOutput("Resized & settled at ${cmd.widthDp}dp")
+        }
+        ParsedCommand.Back -> okOutput(if (goBackInPage()) "Went back" else "No page history")
+        ParsedCommand.Forward -> {
+            if (wv.canGoForward()) wv.goForward()
+            okOutput(if (wv.canGoForward()) "Went forward" else "Forward triggered")
+        }
+        is ParsedCommand.Scroll -> {
+            EngineOps.evalJs(wv, PageWalker.jsScrollTo(cmd.fraction))
+            okOutput("Scrolled to ${(cmd.fraction * PERCENT_MULT).toInt()}%")
+        }
+        is ParsedCommand.Zoom -> {
+            wv.settings.textZoom = cmd.percent
+            state = state.copy(textZoomPercent = cmd.percent)
+            onUpdate(state)
+            okOutput("textZoom=${cmd.percent}%")
+        }
+        is ParsedCommand.Check -> runTerminalCheck(wv, cmd.group)
+        ParsedCommand.Sitemap -> {
+            fetchSitemapTerminal()
+            true
+        }
+        is ParsedCommand.Crawl -> startCrawlFromTerminal(wv, cmd.maxPages)
+        is ParsedCommand.Links -> okOutput(
+            EngineOps.formatLinks(deepHealth, state.brokenLinks.map { "${it.status} ${it.targetUrl}" }, cmd.scope),
+        )
+        ParsedCommand.Perf -> runPerfTerminal(wv)
+        ParsedCommand.Contrast -> runContrastTerminal(wv)
+        ParsedCommand.Headings -> okOutput(
+            EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_HEADINGS)).orEmpty(),
+        )
+        ParsedCommand.Images -> okOutput(
+            EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_IMAGES)).orEmpty(),
+        )
+        ParsedCommand.Forms -> okOutput(
+            EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.JS_FORMS)).orEmpty(),
+        )
+        is ParsedCommand.CssInspect -> okOutput(
+            EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsCssInspect(cmd.selector))).orEmpty(),
+        )
+        is ParsedCommand.TextOf -> okOutput(
+            EngineOps.unquote(EngineOps.evalJs(wv, DeepAuditJs.jsTextOf(cmd.selector))).orEmpty(),
+        )
+        ParsedCommand.HighlightIssues -> {
+            highlightIssues(wv)
+            true
+        }
+        ParsedCommand.ClearHighlights -> {
+            clearHighlights(wv)
+            true
+        }
+        is ParsedCommand.HighlightSelector -> highlightSelector(wv, cmd.selector)
+        ParsedCommand.TapMenu -> {
+            tapMenuStep(wv)
+            true
+        }
+        is ParsedCommand.Shot -> runShotCommand(wv, cmd.mode, cmd.label)
+        else -> true
     }
 
-    private suspend fun openFromTerminal(wv: WebView, rawUrl: String) {
+    private suspend fun openFromTerminal(wv: WebView, rawUrl: String): Boolean {
         val target = if (rawUrl.startsWith("/")) {
             SiteCrawler.normalizeSameOrigin(state.url, rawUrl)
         } else {
@@ -733,31 +866,65 @@ class AuditEngine(
         }
         if (target == null) {
             appendTerminal("Invalid URL: $rawUrl", ok = false)
-            return
+            return false
         }
+        val isHashOnly = wv.url.orEmpty().isNotEmpty() && SiteCrawler.isSameDocumentHashChange(wv.url.orEmpty(), target)
+        resetPerPageState(clearFindings = !isHashOnly, clearTransport = !isHashOnly)
         state = state.copy(url = target)
         requestedUrl = target
         onUpdate(state)
         loadAndWaitUrl(wv, target)
-        appendTerminal("Loaded $target")
+        reportDirty = true
+        val ok = httpError == null && sslError == null && loadError == null
+        val detail = httpError ?: sslError ?: loadError
+        val msg = if (detail != null) "Loaded $target ($detail)" else "Loaded $target"
+        appendTerminal(msg, ok = ok)
+        return ok
     }
 
-    private suspend fun runShotCommand(wv: WebView, mode: ShotMode, label: String?) {
+    private fun resetPerPageState(clearFindings: Boolean, clearTransport: Boolean) {
+        if (clearTransport) {
+            lastHttpStatus = null
+            httpError = null
+            sslError = null
+            loadError = null
+            redirectedTo = null
+            consoleErrors.clear()
+            subresourceErrs.clear()
+        }
+        deepHealth = null
+        motionReport = null
+        if (clearFindings) widthFindings.clear()
+        state = state.copy(
+            console = if (clearTransport) emptyList() else state.console,
+            subresourceErrors = if (clearTransport) emptyList() else state.subresourceErrors,
+            findings = if (clearFindings) emptyList() else state.findings,
+            deepHealth = null,
+            motionReport = null,
+            highlightsActive = false,
+        )
+        onUpdate(state)
+    }
+
+    private suspend fun runShotCommand(wv: WebView, mode: ShotMode, label: String?): Boolean {
         val prevPhase = state.phase
         val id = state.auditId ?: ("a" + System.currentTimeMillis()).also { state = state.copy(auditId = it) }
         val dir = File(storageRoot, "$id/shots").apply { mkdirs() }
+        if (currentShotsDir == null) currentShotsDir = dir
         if (mode == ShotMode.Widths) {
+            var anyFailed = false
             for (w in configuredWidths) {
                 loadAndSettle(wv, state.url, w)
                 val name = "${label ?: "w"}-${w.dp}.png"
                 val out = File(dir, name)
                 val res = EngineOps.captureShot(wv, ShotMode.Viewport, out)
-                if (res.ok) recordShot(name, out, w.dp, res.method)
+                if (res.ok) recordShot(name, out, w.dp, res.method) else anyFailed = true
                 appendTerminal(if (res.ok) "Saved $name (${res.method})" else "Failed $name: ${res.error}", ok = res.ok)
             }
+            reportDirty = true
             state = state.copy(phase = prevPhase)
             onUpdate(state)
-            return
+            return !anyFailed
         }
         val suffix = System.currentTimeMillis() % SHOT_SUFFIX_MOD
         val name = if (label != null) "$label.png" else "s${state.widthDp}-$suffix.png"
@@ -770,6 +937,7 @@ class AuditEngine(
         val res = EngineOps.captureShot(wv, mode, out, maxBands = maxBands)
         if (res.ok) {
             recordShot(name, out, state.widthDp, res.method)
+            reportDirty = true
             appendTerminal(
                 "Saved $name · ${res.widthPx}×${res.heightPx}px (${res.method}). Run `shots` to preview/save.",
             )
@@ -778,41 +946,46 @@ class AuditEngine(
         }
         state = state.copy(phase = prevPhase)
         onUpdate(state)
+        return res.ok
     }
 
-    private suspend fun runTerminalCheck(wv: WebView, group: String) {
+    private suspend fun runTerminalCheck(wv: WebView, group: String): Boolean {
         if (group == "3d" || group == "css" || group == "fps") {
             val report = inspectMotion3d(wv, measureFps = group == "fps" || group == "3d")
+            if (report != null) reportDirty = true
             appendTerminal(
                 report?.let { TerminalFormatter.formatMotionReport(it) } ?: "Inspection unavailable",
                 ok = report != null,
             )
-            return
+            return report != null
         }
-        if (group == "deep") {
-            runPerfTerminal(wv)
-            return
-        }
+        if (group == "deep") return runPerfTerminal(wv)
         val width = Width.fromDp(state.widthDp) ?: Width.W360
         runChecks(wv, width)
         if (group == "all") {
             inspectMotion3d(wv, measureFps = false)
             inspectDeepHealth(wv, width.dp)
         }
+        reportDirty = true
         appendTerminal(TerminalFormatter.formatFindings(state.findings, group))
+        return true
     }
 
-    private suspend fun runPerfTerminal(wv: WebView) {
+    private suspend fun runPerfTerminal(wv: WebView): Boolean {
         val d = inspectDeepHealth(wv, state.widthDp)
+        if (d != null) reportDirty = true
         appendTerminal(d?.let { DeepAuditJs.formatPerf(it) } ?: "Perf unavailable", ok = d != null)
+        return d != null
     }
 
-    private suspend fun runContrastTerminal(wv: WebView) {
+    private suspend fun runContrastTerminal(wv: WebView): Boolean {
         val d = inspectDeepHealth(wv, state.widthDp)
+        if (d != null) reportDirty = true
         appendTerminal(
             d?.let { "WCAG AA contrast: ${it.lowContrastCount} low-contrast element(s) sampled" } ?: "Unavailable",
             ok = d != null && d.lowContrastCount == 0,
         )
+        return d != null
     }
 
     private suspend fun fetchSitemapTerminal() {
@@ -824,7 +997,7 @@ class AuditEngine(
         appendTerminal("Discovered ${urls.size} sitemap URL(s), ${rules.disallowed.size} Disallow rule(s).")
     }
 
-    private suspend fun startCrawlFromTerminal(wv: WebView, maxPages: Int) {
+    private suspend fun startCrawlFromTerminal(wv: WebView, maxPages: Int): Boolean {
         val d = inspectDeepHealth(wv, state.widthDp)
         val (rules, smUrls) = SiteFetcher.discover(state.url)
         robotsDisallowed = rules.disallowed
@@ -837,6 +1010,11 @@ class AuditEngine(
         appendTerminal("Crawling ${targets.size} page(s):\n" + targets.joinToString("\n") { "  • ${pathOf(it)}" })
         val pages = mutableListOf(buildPageSummary(state.url, 0, wv.title, d))
         for ((i, u) in targets.drop(1).withIndex()) {
+            lastHttpStatus = null
+            httpError = null
+            sslError = null
+            loadError = null
+            redirectedTo = null
             loadAndWaitUrl(wv, u)
             val width = Width.fromDp(state.widthDp) ?: Width.W390
             val checkFindings = runChecks(wv, width)
@@ -846,14 +1024,19 @@ class AuditEngine(
             pages += buildPageSummary(u, 1, wv.title, pd, pageOwnFindings)
             state = state.copy(crawlCurrent = i + SETTLE_DOUBLE, crawledPages = pages.toList())
             onUpdate(state)
-            appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP ${lastHttpStatus ?: HTTP_OK}")
+            val statusTxt = lastHttpStatus?.toString() ?: "—"
+            appendTerminal("  [${i + SETTLE_DOUBLE}/${targets.size}] ${pathOf(u)} — HTTP $statusTxt")
         }
+        sessionPages.clear()
+        sessionPages.addAll(pages)
         val cross = SiteCrawler.crossPageFindings(pages, state.brokenLinks)
         cross.forEach { addFinding(it) }
+        reportDirty = true
         appendTerminal("Crawl done: ${pages.size} page(s), ${cross.size} cross-page finding(s).")
+        return true
     }
 
-    private fun runAssertTerminal(expr: String) {
+    private fun runAssertTerminal(expr: String): Boolean {
         val snap = CommandAssertions.Snapshot(
             findings = state.findings,
             consoleErrors = consoleErrors.size,
@@ -862,7 +1045,9 @@ class AuditEngine(
             deep = deepHealth,
         )
         val (ok, msg) = CommandAssertions.evaluate(expr, snap)
+        reportDirty = true
         appendTerminal(msg, ok = ok)
+        return ok
     }
 
     private fun listShotsTerminal() {
@@ -910,16 +1095,19 @@ class AuditEngine(
         appendTerminal("Cleared highlights")
     }
 
-    private suspend fun highlightSelector(wv: WebView, selector: String) {
+    private suspend fun highlightSelector(wv: WebView, selector: String): Boolean {
         val c = EngineOps.unquote(EngineOps.evalJs(wv, MotionCssInspector.jsHighlightSelector(selector))) ?: "0"
-        state = state.copy(highlightsActive = c != "bad-selector")
+        val valid = c != "bad-selector"
+        state = state.copy(highlightsActive = valid)
         onUpdate(state)
-        appendTerminal(if (c == "bad-selector") "Invalid selector" else "Matched $c element(s)")
+        appendTerminal(if (!valid) "Invalid selector" else "Matched $c element(s)", ok = valid)
+        return valid
     }
 
-    private fun toggleMode(name: String, on: Boolean, apply: (Boolean) -> Unit) {
+    private fun toggleMode(name: String, on: Boolean, apply: (Boolean) -> Unit): Boolean {
         apply(on)
         appendTerminal("$name=$on")
+        return true
     }
 
     private suspend fun loadAndSettle(wv: WebView, url: String, width: Width) {
@@ -1079,7 +1267,7 @@ class AuditEngine(
             url = url,
             path = SiteCrawler.pageLabel(state.url, url),
             depth = depth,
-            statusCode = lastHttpStatus ?: HTTP_OK,
+            statusCode = lastHttpStatus,
             title = title ?: deep?.title,
             h1Count = deep?.h1Count ?: 0,
             score = pageScore,
@@ -1121,8 +1309,79 @@ class AuditEngine(
         onUpdate(state)
     }
 
+    private fun canSyncReportNow(): Boolean =
+        state.phase == Phase.DONE && state.auditId != null && activeJob?.isActive != true
+
+    private suspend fun syncReport() {
+        val id = state.auditId ?: return
+        val shotsDir = currentShotsDir ?: File(storageRoot, "$id/shots").apply { mkdirs() }
+        currentShotsDir = shotsDir
+        val pages = sessionPages.toList().ifEmpty { state.crawledPages }
+        val siteScoreOverride = SiteCrawler.siteScore(pages, null)
+        val runMode = if (state.mode == RunMode.MANUAL) "manual" else "auto"
+        state = state.copy(reportSyncing = true)
+        onUpdate(state)
+        try {
+            finalizeScore(
+                shotsDir = shotsDir,
+                pageTitle = state.pageTitle,
+                pages = pages,
+                brokenLinks = state.brokenLinks,
+                siteScoreOverride = siteScoreOverride,
+                runMode = runMode,
+            )
+            onReportUpdated?.invoke(state)
+        } finally {
+            state = state.copy(reportSyncing = false)
+            onUpdate(state)
+        }
+    }
+
+    private data class ReportSnapshot(
+        val shotsDir: File,
+        val url: String,
+        val pageTitle: String?,
+        val auditId: String?,
+        val score: com.pabi277.pagepulse.audit.checks.ScoreResult,
+        val findings: List<Finding>,
+        val shotNames: List<String>,
+        val transport: ReportTransport,
+        val motion: MotionReport?,
+        val notes: List<String>,
+        val deep: DeepHealthReport?,
+        val pages: List<PageAuditSummary>,
+        val broken: List<BrokenLink>,
+        val terminal: List<CommandLine>,
+        val runMode: String,
+    )
+
+    private suspend fun writeReportSnapshot(snap: ReportSnapshot): Boolean = withContext(Dispatchers.IO) {
+        val input = ReportInput(
+            url = snap.url,
+            pageTitle = snap.pageTitle,
+            createdAtEpochMs = System.currentTimeMillis(),
+            score = snap.score,
+            findings = snap.findings,
+            shotNames = snap.shotNames,
+            transport = snap.transport,
+            previous = ReportSuite.previousAudit(storageRoot, snap.auditId, snap.url),
+        )
+        ReportSuite.assemble(
+            shotsDir = snap.shotsDir,
+            input = input,
+            embedBase64 = inlineBase64,
+            motionReport = snap.motion,
+            pinnedNotes = snap.notes,
+            deepHealth = snap.deep,
+            pages = snap.pages,
+            brokenLinks = snap.broken,
+            runMode = snap.runMode,
+            terminalLines = snap.terminal,
+        )
+    }
+
     @Suppress("LongParameterList")
-    private fun finalizeScore(
+    private suspend fun finalizeScore(
         shotsDir: File,
         pageTitle: String?,
         pages: List<PageAuditSummary>,
@@ -1133,8 +1392,8 @@ class AuditEngine(
         val all = LinkedHashMap<String, Finding>()
         widthFindings.values.forEach { all.putIfAbsent(it.id, it) }
         val errNote = httpError ?: loadError
-        ReportSuite.transportFindings(errNote, redirectedTo, sslError, consoleErrors.toList())
-            .forEach { all[it.id] = it }
+        val consoleErrSnap = consoleErrors.toList()
+        ReportSuite.transportFindings(errNote, redirectedTo, sslError, consoleErrSnap).forEach { all[it.id] = it }
         val findings = all.values.toList()
         val computed = Score.compute(findings)
         val result = if (siteScoreOverride != null && pages.size > 1) {
@@ -1143,32 +1402,30 @@ class AuditEngine(
             computed
         }
         val shotNames = state.shots.map { it.name }.ifEmpty { configuredWidths.map { "w${it.dp}.png" } }
-        val input = ReportInput(
+        val snap = ReportSnapshot(
+            shotsDir = shotsDir,
             url = state.url,
             pageTitle = pageTitle,
-            createdAtEpochMs = System.currentTimeMillis(),
+            auditId = state.auditId,
             score = result,
             findings = findings,
             shotNames = shotNames,
-            transport = ReportTransport(errNote, redirectedTo, sslError, consoleErrors.toList()),
-            previous = ReportSuite.previousAudit(storageRoot, state.auditId, state.url),
-        )
-        val ok = ReportSuite.assemble(
-            shotsDir = shotsDir,
-            input = input,
-            embedBase64 = inlineBase64,
-            motionReport = motionReport,
-            pinnedNotes = state.pinnedNotes,
-            deepHealth = deepHealth,
-            pages = pages,
-            brokenLinks = brokenLinks,
+            transport = ReportTransport(errNote, redirectedTo, sslError, consoleErrSnap),
+            motion = motionReport,
+            notes = state.pinnedNotes.toList(),
+            deep = deepHealth,
+            pages = pages.toList(),
+            broken = brokenLinks.toList(),
+            terminal = state.terminal.toList(),
             runMode = runMode,
         )
+        val ok = writeReportSnapshot(snap)
+        reportDirty = false
         state = state.copy(
             pageTitle = pageTitle,
             findings = findings,
-            crawledPages = pages,
-            brokenLinks = brokenLinks,
+            crawledPages = snap.pages,
+            brokenLinks = snap.broken,
             score = result.total,
             scoreResult = result,
             reportReady = ok,
@@ -1191,6 +1448,7 @@ class AuditEngine(
             pages = state.crawledPages,
             brokenLinks = state.brokenLinks,
             runMode = if (state.mode == RunMode.MANUAL) "manual" else "auto",
+            terminalLines = state.terminal,
         )
         onCopyText?.invoke(text)
         appendTerminal("Copied AI summary to clipboard.")
