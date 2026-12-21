@@ -1,3 +1,5 @@
+@file:Suppress("MatchingDeclarationName") // Theme.kt holds SemanticColors + PagePulseTheme
+
 package com.pabi277.pagepulse.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme

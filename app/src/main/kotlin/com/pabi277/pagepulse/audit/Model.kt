@@ -97,7 +97,7 @@ data class AuditRunState(
     val auditId: String? = null,
     val widthDp: Int = 360,
     val heightDp: Int = 640,
-    val activeWidths: List<Int> = listOf(360, 390, 430, 480, 1280),
+    val activeWidths: List<Int> = Width.DEFAULT_AUDIT_WIDTHS.map { it.dp },
     val capturedWidths: Set<Int> = emptySet(),
     val desktopMode: Boolean = false,
     val landscape: Boolean = false,
