@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
@@ -44,7 +43,7 @@ class ReauditWorker(
             fun finish(result: Result) {
                 if (resumed) return
                 resumed = true
-                cont.resume(result)
+                cont.resumeWith(Result.success(result))
             }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             var engineRef: AuditEngine? = null
