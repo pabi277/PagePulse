@@ -40,6 +40,15 @@ fi
 if grep -rn 'usesCleartextTraffic="true"' app/src/main >/dev/null 2>&1; then
   note 'cleartext traffic enabled in main manifest'
 fi
+# Backup must stay off: audit history is local-only (docs/PRIVACY.md).
+if grep -rn 'android:allowBackup="true"' app/src/main >/dev/null 2>&1; then
+  note 'android:allowBackup="true" — audit history would leave the device'
+fi
+# Providers/services/receivers must never be exported (launcher activity
+# and the SEND share-target are activities by design).
+if grep -rn -A4 '<provider' app/src/main | grep -q 'android:exported="true"'; then
+  note 'exported provider in main manifest'
+fi
 
 if [ "$fail" -ne 0 ]; then
   echo "security-scan: FAILED"
