@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -236,7 +237,7 @@ private fun RowActions(
             Spacer(Modifier.width(4.dp))
         }
         ScoreChip(record.feelScore)
-        IconButton(onClick = onScheduleClick) {
+        IconButton(onClick = onScheduleClick, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Default.DateRange,
                 contentDescription = if (scheduled) {
@@ -252,7 +253,7 @@ private fun RowActions(
             )
         }
         if (shareEnabled) {
-            IconButton(onClick = onShare) {
+            IconButton(onClick = onShare, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Default.Share,
                     contentDescription = "Share report",
