@@ -106,20 +106,16 @@ internal fun TerminalTabContent(
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (shots.isNotEmpty()) {
-            ShotThumbsStrip(shots = shots, onSelect = { previewShot = it })
-        }
+        if (shots.isNotEmpty()) ShotThumbsStrip(shots = shots, onSelect = { previewShot = it })
         TerminalOutputBox(lines)
         if (busy || reportSyncing) {
             TerminalStatusStrip(busy = busy, queuedCount = queuedCount, reportSyncing = reportSyncing, onStop = onStop)
         }
-        if (suggestions.isNotEmpty()) {
-            AutocompleteRow(suggestions) { chosen ->
-                input = CommandRunner.applySuggestion(input, chosen)
-            }
-        } else {
-            TerminalChipsRow(onRunCommand)
-        }
+        SuggestionsOrChipsRow(
+            suggestions = suggestions,
+            onPickSuggestion = { chosen -> input = CommandRunner.applySuggestion(input, chosen) },
+            onRunChip = onRunCommand,
+        )
         TerminalInputRow(
             input = input,
             hasHistory = history.isNotEmpty(),
@@ -130,20 +126,15 @@ internal fun TerminalTabContent(
                 if (historyIdx != -1) historyIdx = -1
             },
             onPrevHistory = {
-                if (history.isNotEmpty()) {
-                    if (historyIdx == -1) historyDraft = input
-                    historyIdx = (historyIdx + 1).coerceAtMost(history.lastIndex)
-                    input = history[historyIdx]
-                }
+                val (nextIdx, nextDraft, nextInput) = stepHistoryPrev(history, historyIdx, historyDraft, input)
+                historyIdx = nextIdx
+                historyDraft = nextDraft
+                input = nextInput
             },
             onNextHistory = {
-                if (historyIdx > 0) {
-                    historyIdx -= 1
-                    input = history[historyIdx]
-                } else if (historyIdx == 0) {
-                    historyIdx = -1
-                    input = historyDraft
-                }
+                val (nextIdx, nextInput) = stepHistoryNext(history, historyIdx, historyDraft)
+                historyIdx = nextIdx
+                input = nextInput
             },
             onSubmit = submit,
         )
@@ -293,6 +284,41 @@ private fun TerminalOutputBox(lines: List<CommandLine>) {
             )
         }
     }
+}
+
+@Composable
+private fun SuggestionsOrChipsRow(
+    suggestions: List<String>,
+    onPickSuggestion: (String) -> Unit,
+    onRunChip: (String) -> Unit,
+) {
+    if (suggestions.isNotEmpty()) {
+        AutocompleteRow(suggestions, onPickSuggestion)
+    } else {
+        TerminalChipsRow(onRunChip)
+    }
+}
+
+private fun stepHistoryPrev(
+    history: List<String>,
+    currentIdx: Int,
+    currentDraft: String,
+    currentInput: String,
+): Triple<Int, String, String> {
+    if (history.isEmpty()) return Triple(currentIdx, currentDraft, currentInput)
+    val draft = if (currentIdx == -1) currentInput else currentDraft
+    val idx = (currentIdx + 1).coerceAtMost(history.lastIndex)
+    return Triple(idx, draft, history[idx])
+}
+
+private fun stepHistoryNext(
+    history: List<String>,
+    currentIdx: Int,
+    currentDraft: String,
+): Pair<Int, String> = when {
+    currentIdx > 0 -> (currentIdx - 1) to history[currentIdx - 1]
+    currentIdx == 0 -> -1 to currentDraft
+    else -> currentIdx to currentDraft
 }
 
 @Composable
