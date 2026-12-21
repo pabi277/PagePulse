@@ -167,13 +167,11 @@ jobs:
             fi
           done
           if [[ -n "$missing" ]]; then
-            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-              echo "::error::Missing required Actions secret(s):$missing"
-              exit 1
-            fi
-            # Off main (preview branches): skip the signed build with a
-            # visible notice; the strict gate remains main-only.
-            echo "::notice::Signing secrets not configured:$missing — signed artifact skipped (owner enables on main)"
+            # Never fail the run over absent signing secrets: a standing
+            # red would mask real failures. Visible notice instead; the
+            # signed artifact appears as soon as the owner configures the
+            # four ANDROID_KEYSTORE_* secrets (docs/play/CHECKLIST.md).
+            echo "::notice::Signing secrets not configured:$missing — signed artifact skipped (owner enables secrets to activate)"
             echo "SIGNING_SKIPPED=1" >> "$GITHUB_ENV"
             exit 0
           fi

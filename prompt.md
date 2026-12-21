@@ -62,6 +62,11 @@ weak chat and treat its output as final.
 
 ## State (update at every phase end)
 
+- **Merged to main** on owner command (2026-12-21, PR merge — phase
+  history preserved as per-phase commits). All phase rows marked
+  **✅\* = agent-done, pending review-chat** (fixes/additions the review
+  requests); 0-D awaits design ratification; phase 8 has listed owner
+  items. Next chat = full-repo review.
 - Phase 8 🚧 **release prep — agent work complete** (2026-12-21):
   security review (no Critical/High; allowBackup off), APK inspection
   gate (13,127,271 B / v0.1.0 / 16 MiB budget), privacy + Data Safety +
